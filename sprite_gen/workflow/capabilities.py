@@ -17,7 +17,7 @@ from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import PurePath
 from typing import Any
 
-from sprite_gen.gen import address, anthropic_api, codex_provider, higgsfield, openai_provider, xai
+from sprite_gen.gen import address, anthropic_api, codex_provider, gemini, higgsfield, openai_provider, xai
 from sprite_gen.gen.base import LOGINS_ENV
 from sprite_gen.gen.video import clip_provider
 from sprite_gen.util.console import utf8_streams
@@ -31,21 +31,22 @@ KIND = "sprite-gen-capabilities"
 # Higgsfield by `--provider higgsfield`; `video-set` makes each clip with `video` (`--video-provider`) and checks a
 # side view's facing on Grok. `video-extend` and `video-edit` are Grok's alone.
 PROVIDER_CALLS: dict[str, tuple[str, ...]] = {
-    "gen": (address.OPENAI, address.XAI, address.HIGGSFIELD),
-    "gen-set": (address.OPENAI, address.XAI, address.HIGGSFIELD),
-    "logo": (address.OPENAI, address.XAI, address.HIGGSFIELD),
+    "gen": (address.OPENAI, address.XAI, address.HIGGSFIELD, address.GEMINI),
+    "gen-set": (address.OPENAI, address.XAI, address.HIGGSFIELD, address.GEMINI),
+    "logo": (address.OPENAI, address.XAI, address.HIGGSFIELD, address.GEMINI),
     "pixel-draw": (address.ANTHROPIC,),
     "curation": (address.XAI,),
-    "video": (address.XAI, address.HIGGSFIELD),
+    "video": (address.XAI, address.HIGGSFIELD, address.GEMINI),
     "video-extend": (address.XAI,),
     "video-edit": (address.XAI,),
-    "video-resume": (address.XAI, address.HIGGSFIELD),
-    "video-set": (address.XAI, address.HIGGSFIELD),
+    "video-resume": (address.XAI, address.HIGGSFIELD, address.GEMINI),
+    "video-set": (address.XAI, address.HIGGSFIELD, address.GEMINI),
 }
 # Verbs that call a provider and buy nothing: `video-resume` polls and downloads a clip an earlier run bought.
 NO_PURCHASE = frozenset({"video-resume"})
 KEY_ENVS = {address.OPENAI: openai_provider.AUTH_ENV, address.XAI: xai.AUTH_ENV,
-            address.ANTHROPIC: anthropic_api.AUTH_ENV, address.HIGGSFIELD: higgsfield.CREDENTIALS_ENV}
+            address.ANTHROPIC: anthropic_api.AUTH_ENV, address.HIGGSFIELD: higgsfield.CREDENTIALS_ENV,
+            address.GEMINI: gemini.AUTH_ENV}
 # A key that may also be given as two variables, its id and its secret: Higgsfield's `Key <id>:<secret>`.
 KEY_ENV_PAIRS = {address.HIGGSFIELD: (higgsfield.KEY_ID_ENV, higgsfield.KEY_SECRET_ENV)}
 # Argument types by name; any other is its parsing function's name without `_` and `parse_` (`_parse_grid`: grid).

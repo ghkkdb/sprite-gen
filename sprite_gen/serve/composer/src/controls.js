@@ -26,7 +26,7 @@ function renderToolbar() {
   const studio = document.createElement("a");
   studio.href = "/studio";
   studio.className = "btn";
-  studio.textContent = { en: "Generate sprites", ko: "스프라이트 생성", "zh-CN": "生成动作" }[lang];
+  studio.textContent = { en: "Generate sprites", ko: "스프라이트 생성", "zh-CN": "生成工作台" }[lang];
   bar.appendChild(studio);
   for (const b of openActionButtons()) bar.appendChild(b);
   bar.appendChild(button({ label: t("langLabel"), variant: "ghost", onClick: toggleLang }));
@@ -77,17 +77,17 @@ function toggleLang() {
 }
 
 // ── open / mount ──────────────────────────────────────────────────
-async function resolveFolder(kind) {
+async function resolveFolder(kind, promptKey = "mountPrompt", defaultVal = session.mount || "") {
   // Prefer the native OS chooser; fall back to a path prompt only where the native
-  // dialog is unavailable (non-macOS) — an explicit, observable path. For kind
-  // "image" the server returns the picked image's parent folder as `dir`.
+  // dialog is unavailable — an explicit, observable path. For kind "image" the
+  // server returns the picked image's parent folder as `dir`.
   try {
     const picked = await apiPick(kind);
     if (picked.cancelled) return null;
     return picked.dir;
   } catch (e) {
     if (e.code === "unsupported-platform") {
-      const typed = window.prompt(t("mountPrompt"), session.mount || "");
+      const typed = window.prompt(t(promptKey), defaultVal);
       return typed ? typed.trim() : null;
     }
     throw e;
@@ -130,7 +130,13 @@ async function doBuild() {
     setStatus(t("needRows"), "err");
     return;
   }
-  const outDir = window.prompt(t("buildPrompt"), suggestOutDir());
+  let outDir;
+  try {
+    outDir = await resolveFolder("folder", "buildPrompt", suggestOutDir());
+  } catch (e) {
+    setStatus(t("buildFail", e.message), "err");
+    return;
+  }
   if (!outDir) return;
   const result = document.getElementById("build-result");
   const buildBtn = document.getElementById("build-btn");

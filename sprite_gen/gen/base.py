@@ -34,6 +34,7 @@ PROVIDER_GROK = "grok"
 PROVIDER_OPENAI = "openai"
 PROVIDER_HIGGSFIELD = "higgsfield"
 PROVIDER_ANTIGRAVITY = "antigravity"
+PROVIDER_GEMINI = "gemini"
 
 # Transparency strategy — a capability each provider declares exactly once
 # (`Provider.transparency`). The orchestrator reads it; nothing else decides.

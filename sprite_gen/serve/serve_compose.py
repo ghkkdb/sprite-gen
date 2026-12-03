@@ -47,6 +47,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from sprite_gen.frames.unpack_atlas import import_png_groups
+from sprite_gen.serve import native_picker
 from sprite_gen.serve.studio import STUDIO_PAGE, STUDIO_PREFIX, Studio
 from sprite_gen.spec.runio import REQUEST_FILENAME
 from sprite_gen.util.console import utf8_streams
@@ -230,15 +231,17 @@ def native_pick(kind: str = PICK_FOLDER) -> dict:
 
     kind="folder" -> {"dir": <abs path>}; kind="image" -> the picked image(s)'
     parent folder {"dir": <parent>, "files": [<abs image paths>]} ("grab the
-    image's folder"). Cancel -> {"cancelled": True}. The browser cannot hand a
-    script an absolute path, but this server is local, so it asks the OS. Non-macOS
-    raises NotImplementedError so the caller can fall back explicitly (no silent
-    degradation)."""
-    if sys.platform != "darwin":
-        raise NotImplementedError("native picker is macOS-only")
+    image's folder"). Cancel -> {"cancelled": True}."""
     script = _PICK_SCRIPTS.get(kind)
     if script is None:
         raise ValueError(f"unknown pick kind: {kind}")
+    if sys.platform != "darwin":
+        picked = native_picker.pick(kind)
+        if picked.get(Wire.CANCELLED):
+            return {Wire.CANCELLED: True}
+        if kind == PICK_FOLDER:
+            return {Wire.DIR: picked[Wire.DIR]}
+        return {Wire.DIR: picked[Wire.DIR], Wire.FILES: picked[Wire.FILES]}
     # osascript writes UTF-8 whatever the locale. The path is mounted, so one that is not UTF-8 is refused (a
     # ValueError: the route answers 400), not changed into another path.
     proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, encoding="utf-8",
@@ -280,7 +283,7 @@ def _wait_ready(port: int, timeout: float = 12.0) -> bool:
 class ComposeHandler(BaseHTTPRequestHandler):
     # Set by run(); the read-only library root. A mount replaces it in-process.
     mount_root: Path | None = None
-    lang: str = "en"
+    lang: str = "zh-CN"
     studio: Studio | None = None
 
     def log_message(self, *args) -> None:  # keep the console quiet
@@ -492,7 +495,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0, help="0 picks a free port")
     parser.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
-    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="en",
+    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="zh-CN",
                         help="initial UI language (toggleable in the webview)")
     parser.add_argument("--studio", action="store_true", help="open the Chinese Codex generation studio")
     parser.add_argument("--output-dir", type=Path, default=Path("outputs"),
@@ -500,7 +503,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(*, dir: Path | None = None, host: str = "127.0.0.1", port: int = 0,
-        no_open: bool = False, lang: str = "en", studio: bool = False,
+        no_open: bool = False, lang: str = "zh-CN", studio: bool = False,
         output_dir: Path = Path("outputs")) -> int:
     """Serve the composition canvas until interrupted. Keyword-only, matching the
     `cli.COMMANDS` run-fn convention (`run_fn(**vars(args))`)."""

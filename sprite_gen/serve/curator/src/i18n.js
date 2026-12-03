@@ -175,6 +175,17 @@ const STR = {
     hints: ["drag card header = reorder / move row", "drag pool→sequence to add", "hover a frame -> bottom-right magnifier = scale", "top handle = rotate", "click card = sequence ⇄ pool", "saved automatically"],
     exportDone: () => "PNGs downloaded",
     exportGifDone: () => "GIFs downloaded",
+    baseTitle: "base",
+    baseNoGrid: "no confident pixel grid on the base",
+    manifestReadFail: "failed to read manifest.json",
+    cloneSuffix: "copy",
+    healHealed: (list) => `engine updated: ${list}`,
+    healKeptStale: (list) => `no source raw (kept prior): ${list}`,
+    healFailed: (list) => `re-extract failed (kept prior): ${list}`,
+    breatheMigrated: (list) => `migrated to breathing layer: ${list}`,
+    breatheAnatomyFail: (name, msg) => `${name} breathe anatomy failed: ${msg}`,
+    breathePreviewStop: (msg) => `breathing preview paused (rejected by bake): ${msg}`,
+    breatheSidecarInvalid: (names, why) => `unreadable breathe sidecar: ${names} (${why}) — run \`sprite-gen migrate-breathe <run-dir> --apply\``,
   },
   ko: {
     title: "큐레이션", compose: "아틀라스 다운로드", export: "PNG 다운로드", exportGif: "GIF 다운로드",
@@ -348,6 +359,17 @@ const STR = {
     hints: ["타이틀 드래그 = 순서변경 / 시퀀스↔풀 이동", "넣기·빼기 버튼으로 토글 (클릭만으론 안 빠짐)", "제목 호버 = 풀네임 복사", "우하단 돋보기 = 크기 · 상단 핸들 = 회전", "복제 = 헤더 ⧉ 버튼", "자동 저장"],
     exportDone: () => "PNG 다운로드 완료",
     exportGifDone: () => "GIF 다운로드 완료",
+    baseTitle: "베이스",
+    baseNoGrid: "베이스에서 신뢰할 수 있는 픽셀 격자를 찾지 못했습니다",
+    manifestReadFail: "manifest.json 읽기 실패",
+    cloneSuffix: "복제",
+    healHealed: (list) => `엔진 갱신 반영: ${list}`,
+    healKeptStale: (list) => `원본 없음(구엔진 유지): ${list}`,
+    healFailed: (list) => `재계산 실패(이전 세대 유지): ${list}`,
+    breatheMigrated: (list) => `호흡 레이어로 자동 이전: ${list}`,
+    breatheAnatomyFail: (name, msg) => `${name} 호흡 해부 로드 실패: ${msg}`,
+    breathePreviewStop: (msg) => `호흡 미리보기 중단 — 이 설정은 굽기에서도 거부된다: ${msg}`,
+    breatheSidecarInvalid: (names, why) => `읽을 수 없는 호흡 사이드카: ${names} (${why}) — 원본은 그대로 두었다. \`sprite-gen migrate-breathe <run-dir> --apply\` 로 옮기거나 값을 고쳐라.`,
   },
   "zh-CN": {
     title: "筛帧与导出", compose: "下载图集", export: "下载逐帧 PNG", exportGif: "下载 GIF",
@@ -482,10 +504,21 @@ const STR = {
     tTreeNode: "点击跳转到对应动作行",
     hints: ["拖动标题可重新排序", "从候选区拖入播放序列", "点击放大镜编辑像素", "拖动顶部控制点旋转", "编辑会自动保存"],
     exportDone: () => "已下载逐帧 PNG", exportGifDone: () => "已下载 GIF",
+    baseTitle: "角色基准图",
+    baseNoGrid: "未能在角色基准图上检测到可靠的像素网格",
+    manifestReadFail: "读取 manifest.json 失败",
+    cloneSuffix: "副本",
+    healHealed: (list) => `已按新引擎重新提取：${list}`,
+    healKeptStale: (list) => `缺少原图（保留旧帧）：${list}`,
+    healFailed: (list) => `重提失败（保留旧帧）：${list}`,
+    breatheMigrated: (list) => `已自动迁移至呼吸效果层：${list}`,
+    breatheAnatomyFail: (name, msg) => `${name} 呼吸部位识别失败，暂不播放呼吸效果：${msg}`,
+    breathePreviewStop: (msg) => `已暂停呼吸预览（导出口径不通过）：${msg}`,
+    breatheSidecarInvalid: (names, why) => `无法解析呼吸配置：${names}（${why}）。已保留原配置，可运行 sprite-gen migrate-breathe <run-dir> --apply 修复。`,
   },
 };
 
-let lang = "en";
+let lang = "zh-CN";
 
 function t(key) {
   const v = (STR[lang] && STR[lang][key]) ?? STR.en[key];
@@ -494,11 +527,16 @@ function t(key) {
 
 function selectedLanguage(serverLanguage) {
   const preference = new URLSearchParams(location.search).get("lang");
-  return Object.hasOwn(STR, preference) ? preference : (serverLanguage || "en");
+  return Object.hasOwn(STR, preference) ? preference : (serverLanguage || "zh-CN");
 }
 
 function stateLabel(name) {
-  const labels = { idle: "待机", attack: "攻击", jump: "跳跃", wave: "挥手" };
+  const labels = {
+    idle: "待机", walk: "行走", run: "奔跑", attack: "攻击", jump: "跳跃",
+    wave: "挥手", hurt: "受击", death: "死亡", cast: "施法", fall: "下落",
+    land: "落地", cheer: "欢呼", projectile: "投射", dash: "冲刺",
+    block: "格挡", crouch: "下蹲",
+  };
   return lang === "zh-CN" && Object.hasOwn(labels, name) ? `${labels[name]} · ${name}` : name;
 }
 

@@ -65,6 +65,7 @@ from .base import (
     CODEX_UNAVAILABLE_EXIT,
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
+    PROVIDER_GEMINI,
     PROVIDER_GROK,
     PROVIDER_HIGGSFIELD,
     PROVIDER_OPENAI,
@@ -84,12 +85,20 @@ from .base import (
 )
 from .antigravity_provider import AntigravityProvider
 from .codex_provider import CodexProvider
+from .gemini_provider import GeminiProvider
 from .grok_provider import GrokProvider
 from .higgsfield_provider import HiggsfieldProvider
 from .openai_provider import OpenAIProvider
 from sprite_gen.util.console import utf8_streams
 
-PROVIDERS = (PROVIDER_CODEX, PROVIDER_GROK, PROVIDER_OPENAI, PROVIDER_HIGGSFIELD, PROVIDER_ANTIGRAVITY)
+PROVIDERS = (
+    PROVIDER_CODEX,
+    PROVIDER_GROK,
+    PROVIDER_OPENAI,
+    PROVIDER_HIGGSFIELD,
+    PROVIDER_ANTIGRAVITY,
+    PROVIDER_GEMINI,
+)
 # `--alpha-mode`: `auto` reads the provider's declared strategy (the SSoT);
 # `native` / `chroma` force one. Forcing `native` on a chroma-only provider fails
 # loud — a strategy the backend cannot execute is not a fallback candidate.
@@ -234,6 +243,8 @@ def _make_provider(name: str, *, keep_session: bool):
         return HiggsfieldProvider()
     if name == PROVIDER_ANTIGRAVITY:
         return AntigravityProvider(keep_session=keep_session)
+    if name == PROVIDER_GEMINI:
+        return GeminiProvider()
     raise SystemExit(f"gen: unknown provider {name!r}; expected one of {', '.join(PROVIDERS)}")
 
 

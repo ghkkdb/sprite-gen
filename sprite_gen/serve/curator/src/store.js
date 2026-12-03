@@ -723,7 +723,6 @@ function seedEntries() {
   if (stale.length) {
     const names = stale.map((s2) => s2.name).join(", ");
     const why = stale.map((s2) => entries[s2.name].breatheRetired.keys.join("/")).join(" · ");
-    setStatus(`읽을 수 없는 호흡 사이드카: ${names} (${why}) — 원본은 그대로 두었다. `
-      + `\`sprite-gen migrate-breathe <run-dir> --apply\` 로 옮기거나 값을 범위 안으로 고쳐라.`, "err");
+    setStatus(t("breatheSidecarInvalid")(names, why), "err");
   }
 }

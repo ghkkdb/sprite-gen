@@ -26,7 +26,7 @@ async function renderFinalAtlas(info) {
       const doc = await res.json();
       docHtml = `<pre class="atlas-doc-json">${escapeHtml(JSON.stringify(doc, null, 2))}</pre>`;
     } catch {
-      docHtml = `<pre class="atlas-doc-json">manifest.json 읽기 실패</pre>`;
+      docHtml = `<pre class="atlas-doc-json">${escapeHtml(t("manifestReadFail"))}</pre>`;
     }
   }
   section.innerHTML =

@@ -5,90 +5,234 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>精灵生成工作台 · sprite-gen</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("sprite-gen-studio-theme");
+        var theme = (saved === "dark" || saved === "light") ? saved : "light";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/composer.css">
   <link rel="stylesheet" href="/studio/studio.css">
-  <script src="/studio/studio.js" defer></script>
+  <script src="/studio/studio/api.js" defer></script>
+  <script src="/studio/studio/providers.js" defer></script>
+  <script src="/studio/studio/media.js" defer></script>
+  <script src="/studio/studio/flow.js" defer></script>
+  <script src="/studio/studio/handoff.js" defer></script>
+  <script src="/studio/studio/inspector.js" defer></script>
+  <script src="/studio/studio/runner.js" defer></script>
+  <script src="/studio/studio/app.js" defer></script>
 </head>
 <body class="studio">
-  <header class="studio-header">
-    <strong>sprite-gen</strong>
-    <nav aria-label="工作台导航">
-      <a href="/studio" aria-current="page">生成动作</a>
+  <header class="studio-topbar">
+    <div class="studio-brand">
+      <strong>sprite-gen</strong>
+      <span>精灵序列图生成工作台</span>
+    </div>
+    <nav class="studio-nav" aria-label="主导航">
+      <a href="/studio" aria-current="page">序列图工作台</a>
       <a href="/?lang=zh-CN">手动组帧</a>
     </nav>
-    <button class="btn" id="check-auth" type="button">检查 Codex 登录</button>
+    <div class="studio-top-actions">
+      <span id="provider-status-pill" class="status-pill">正在检测提供方…</span>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-theme-toggle" title="切换浅色（白色） / 深色（黑色）主题">🌙 切换深色</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-open-external">巡检外部目录</button>
+      <button type="button" class="btn btn--accent btn--sm" id="btn-open-providers">模型与提供方配置</button>
+    </div>
   </header>
-  <main class="studio-main">
-    <div class="studio-intro">
-      <h1>精灵生成工作台</h1>
-      <p>上传角色图或输入角色描述，选择动作，生成透明精灵图集。</p>
-      <div class="studio-auth">
-        <p id="auth-status" role="status" hidden></p>
-        <button class="btn" id="open-login" type="button" hidden>打开 Codex 登录</button>
+
+  <div class="studio-shell">
+    <aside class="studio-sidebar" id="project-sidebar">
+      <div class="sidebar-head">
+        <h2>项目列表</h2>
+        <button type="button" class="btn btn--accent btn--sm" id="btn-new-task">+ 新建项目</button>
+      </div>
+      <div class="sidebar-tools">
+        <button type="button" class="btn btn--sm btn--full" id="btn-sidebar-external">打开外部只读目录…</button>
+        <input type="search" id="project-filter" placeholder="筛选项目名或模型…">
+      </div>
+      <div class="sidebar-root" id="sidebar-output-root"></div>
+      <div class="project-list" id="project-list">
+        <div class="muted-empty">正在加载项目列表…</div>
+      </div>
+    </aside>
+
+    <main class="studio-stage" id="studio-stage">
+      <!-- Create New Atlas Task View -->
+      <section id="create-view">
+        <form id="form-atlas" class="route-form">
+          <div class="stage-header">
+            <div>
+              <h1>新建角色精灵序列图项目</h1>
+              <p>选择生图提供方与具体模型，一键自动完成「角色基准图 → 提示词与布局基准线 → 动作条带 → 抠图切帧 → 图集合成与实时渲染」；支持角色与动作独立抽卡。</p>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <section class="studio-card">
+              <h2>1. 项目名称与生图模型</h2>
+              <div class="field-col" style="margin-bottom:10px">
+                <label class="field-label" for="a-project-id">项目名称</label>
+                <input id="a-project-id" required maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" value="hero-new">
+                <p class="field-help">仅支持字母、数字、下划线和连字符。</p>
+              </div>
+
+              <div class="field-row">
+                <div class="field-col">
+                  <label class="field-label" for="a-provider">生图提供方</label>
+                  <div class="inline-select-row">
+                    <select id="a-provider"></select>
+                    <button type="button" class="btn btn--sm open-cfg-btn">配置密钥</button>
+                  </div>
+                </div>
+                <div class="field-col" id="a-model-col">
+                  <label class="field-label" for="a-model-select" id="a-model-label">具体生图模型</label>
+                  <div class="inline-select-row">
+                    <select id="a-model-select"></select>
+                    <button type="button" class="btn btn--sm btn--ghost" id="a-refresh-agy" hidden title="刷新本机 agy models 列表">刷新</button>
+                  </div>
+                  <input id="a-model-custom" type="text" placeholder="输入自定义模型 ID，例如 gpt-image-1.5" hidden style="margin-top:6px">
+                </div>
+              </div>
+              <p class="field-help" id="a-provider-hint"></p>
+              <div class="mode-callout" id="a-mode-callout"></div>
+
+              <hr class="soft-divider">
+              <h2 style="margin-top:0">2. 角色基准图来源</h2>
+              <fieldset class="source-choice">
+                <legend>选择角色来源</legend>
+                <label><input type="radio" name="a-source" value="upload" checked> 选择 / 上传已有角色图</label>
+                <label><input type="radio" name="a-source" value="prompt"> 用文字描述生成角色图</label>
+              </fieldset>
+
+              <div id="a-upload-group">
+                <div class="dropzone" id="a-dropzone">
+                  <input id="a-character-file" type="file" accept=".png,.jpg,.jpeg,.webp" hidden>
+                  <img id="a-preview-img" class="drop-preview" alt="角色预览" hidden>
+                  <div id="a-drop-placeholder" class="drop-placeholder">
+                    <p>将角色全身图片拖放到这里，或使用下方按钮选择</p>
+                  </div>
+                  <div class="studio-buttons" style="justify-content:center">
+                    <button type="button" class="btn btn--sm" id="a-pick-native">系统弹窗选图片</button>
+                    <button type="button" class="btn btn--sm btn--ghost" id="a-pick-browser">浏览文件…</button>
+                    <span id="a-file-name" class="field-help"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="a-prompt-group" hidden>
+                <label class="field-label" for="a-prompt">角色外观描述</label>
+                <textarea id="a-prompt" rows="3" maxlength="4000" placeholder="例如：朝右站立的 2D RPG 像素风剑士，红披风银甲，全身完整入画，轮廓清晰"></textarea>
+                <p class="field-help" id="a-prompt-help">AI 模式下将使用上方选定模型直接绘制角色图；外部模式下工作台会为你生成标准化角色提示词。</p>
+              </div>
+            </section>
+
+            <section class="studio-card">
+              <div class="card-head-row">
+                <h2>3. 动作序列配置</h2>
+                <div class="inline-tools">
+                  <button type="button" class="btn btn--sm btn--ghost" id="a-add-custom-state">+ 自定义动作</button>
+                </div>
+              </div>
+              <div id="a-actions-grid" class="motion-grid"></div>
+              <label class="check-row"><input id="a-pixel-unfake" type="checkbox" checked> 开启像素对齐（Pixel Unfake，像素画推荐开启）</label>
+              <div class="studio-buttons">
+                <button type="submit" class="btn btn--accent" id="a-submit" value="actions">启动全流程生成</button>
+                <button type="submit" class="btn" id="a-submit-image" value="image" hidden>仅生成角色基准图</button>
+              </div>
+            </section>
+          </div>
+        </form>
+      </section>
+
+      <!-- Vertical Top-to-Bottom Full Pipeline Project View -->
+      <section id="inspect-view" hidden>
+        <div class="inspect-topbar">
+          <div class="inspect-title-block">
+            <h1 id="inspect-title">项目详情</h1>
+            <div class="inspect-badges">
+              <span class="badge badge--route" id="inspect-mode-badge"></span>
+              <span class="badge badge--ro" id="inspect-ro-badge" hidden>外部目录 · 只读巡检</span>
+              <span class="badge" id="inspect-status-badge"></span>
+            </div>
+            <p class="field-help" id="inspect-path-line"></p>
+          </div>
+          <div class="inspect-actions">
+            <button type="button" class="btn btn--sm" id="btn-reveal-dir">在文件夹中打开</button>
+            <button type="button" class="btn btn--sm btn--ghost" id="btn-refresh-project">刷新</button>
+            <button type="button" class="btn btn--sm btn--ghost" id="btn-back-create">返回新建</button>
+          </div>
+        </div>
+
+        <!-- Live Execution Banner -->
+        <div id="live-job-bar" class="studio-card job-banner" hidden>
+          <div class="job-banner-head">
+            <strong id="job-banner-stage">正在运行…</strong>
+            <span id="job-banner-summary"></span>
+          </div>
+          <pre id="job-banner-error" class="error-box" hidden></pre>
+          <details id="job-logs-details">
+            <summary>查看实时执行日志</summary>
+            <pre id="job-logs-pre" class="log-pre"></pre>
+          </details>
+        </div>
+
+        <!-- Sticky Quick-Jump Progress Bar (All stages shown top-to-bottom below) -->
+        <nav id="flow-stepper" class="flow-stepper" aria-label="流程阶段快速定位"></nav>
+
+        <!-- Vertical Top-to-Bottom Full Stages Container (Route A) -->
+        <div id="vertical-pipeline" class="vertical-pipeline"></div>
+
+        <!-- Fallback Read-Only Inspector for external Route B / C / Logo / Scene directories -->
+        <div id="legacy-inspector" hidden>
+          <div id="video-set-items" class="studio-card" hidden>
+            <div class="card-head-row">
+              <h2>批量动作子项清单</h2>
+              <span class="field-help">点击任意子项切换查看每一步产物</span>
+            </div>
+            <div id="video-set-grid" class="item-chip-grid"></div>
+          </div>
+          <div id="handoff-container"></div>
+          <div id="sprite-player-container"></div>
+          <div id="step-detail-container" class="studio-card"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Providers Settings Modal -->
+  <dialog id="providers-modal" class="studio-modal">
+    <div class="modal-head">
+      <h2>生图提供方、具体模型与 API 密钥配置</h2>
+      <button type="button" class="btn btn--sm btn--ghost" id="btn-close-providers">✕ 关闭</button>
+    </div>
+    <p class="field-help">配置保存在本机用户目录 <code>studio-providers.json</code>，绝不会写入代码仓库；网页仅回显脱敏前缀。</p>
+    <div id="providers-modal-body" class="modal-body"></div>
+    <div class="modal-foot">
+      <span id="providers-save-msg" class="field-help"></span>
+      <button type="button" class="btn btn--accent" id="btn-save-providers">保存配置</button>
+    </div>
+  </dialog>
+
+  <!-- Image Zoom Lightbox Modal -->
+  <dialog id="lightbox-modal" class="studio-modal studio-modal--wide">
+    <div class="modal-head">
+      <strong id="lightbox-title">图片细节预览</strong>
+      <div class="lightbox-tools">
+        <button type="button" class="btn btn--sm btn--ghost lb-zoom" data-scale="1">1×</button>
+        <button type="button" class="btn btn--sm btn--ghost lb-zoom" data-scale="2">2×</button>
+        <button type="button" class="btn btn--sm btn--ghost lb-zoom" data-scale="4">4×</button>
+        <button type="button" class="btn btn--sm btn--ghost lb-zoom" data-scale="8">8×</button>
+        <button type="button" class="btn btn--sm" id="btn-close-lightbox">✕</button>
       </div>
     </div>
-    <div class="studio-layout">
-      <form id="generation">
-        <section class="studio-panel">
-          <h2>角色</h2>
-          <label for="project-id" class="field-label">项目名称</label>
-          <input id="project-id" required maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" value="hero-new" aria-describedby="project-help">
-          <p id="project-help" class="field-help">使用字母、数字、下划线或连字符。</p>
-          <fieldset class="source-choice">
-            <legend>角色来源</legend>
-            <label><input type="radio" name="source" value="upload" checked> 上传已有图片</label>
-            <label><input type="radio" name="source" value="prompt"> 用 Codex 画角色</label>
-          </fieldset>
-          <div id="upload-group">
-            <label for="character" class="field-label">选择角色图</label>
-            <input id="character" type="file" accept=".png,.jpg,.jpeg,.webp">
-            <p class="field-help">PNG、JPEG 或 WebP，最大 16 MiB。建议使用完整的全身图。</p>
-          </div>
-          <div id="prompt-group" hidden>
-            <label for="character-prompt" class="field-label">角色描述</label>
-            <textarea id="character-prompt" rows="3" maxlength="4000" placeholder="例如：朝右站立的像素风冒险者，全身入画，纯色背景"></textarea>
-          </div>
-        </section>
-        <section class="studio-panel">
-          <h2>动作与帧数</h2>
-          <div id="actions-grid" class="motion-grid" aria-label="动作设置"></div>
-          <label class="motion-loop"><input id="pixel-unfake" type="checkbox" checked> 像素对齐</label>
-          <p class="field-help">像素画建议开启。网页重画和补帧需要像素对齐。</p>
-          <div class="studio-buttons">
-            <button class="btn btn--accent" id="generate" type="submit" value="actions">生成动作</button>
-            <button class="btn" id="image-only" type="submit" value="image" hidden>仅生成角色图</button>
-          </div>
-        </section>
-      </form>
-      <aside class="studio-side">
-        <section class="studio-panel job-panel">
-          <h2>预览与进度</h2>
-          <div class="studio-preview">
-            <img id="preview-image" alt="角色或生成的图集" hidden>
-            <p id="preview-empty">选择角色图后在这里预览</p>
-          </div>
-          <div id="job-status" role="status" aria-live="polite">等待生成</div>
-          <progress id="job-progress" hidden aria-label="生成进度"></progress>
-          <pre id="job-error" hidden></pre>
-          <div class="studio-buttons">
-            <button class="btn btn--accent" id="open-curation" hidden type="button">打开筛帧与导出</button>
-            <a class="btn" id="download-image" hidden download>下载 PNG</a>
-          </div>
-        </section>
-        <section class="studio-panel existing-panel">
-          <h2>已有动作项目</h2>
-          <form id="existing">
-            <label for="existing-id" class="field-label">项目名称</label>
-            <input id="existing-id" placeholder="例如 hero" required>
-            <div class="studio-buttons">
-              <button class="btn" type="submit" value="resume">继续生成</button>
-              <button class="btn" type="submit" value="open">打开筛帧</button>
-            </div>
-            <p id="output-root" class="field-help"></p>
-          </form>
-        </section>
-      </aside>
+    <div class="lightbox-canvas-wrap checker-bg" id="lightbox-wrap">
+      <img id="lightbox-img" alt="放大预览">
     </div>
-  </main>
+  </dialog>
 </body>
 </html>

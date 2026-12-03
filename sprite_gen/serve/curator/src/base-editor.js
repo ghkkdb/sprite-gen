@@ -8,7 +8,7 @@ function renderBaseRow() {
   const wrap = document.createElement("section");
   wrap.className = "state base-row";
   wrap.innerHTML =
-    `<div class="state-head"><h3>base</h3>` +
+    `<div class="state-head"><h3>${t("baseTitle")}</h3>` +
     `<span class="muted">${t("baseNote")}</span>` +
     `<button type="button" class="ghost base-edit-btn" data-tip="${t("tBaseEdit")}">✎ ${t("baseEditBtn")}</button></div>` +
     `<div class="base-stage"><img src="${escapeHtml(run.baseUrl)}" alt="base source" draggable="false" /></div>`;
@@ -38,7 +38,7 @@ async function openBaseEditor() {
     grid = (await (await fetch("/api/base-grid")).json()).grid || null;
   } catch { grid = null; }
   if (!grid) {
-    setStatus(t("baseEditFail") + "no confident pixel grid on the base", "err");
+    setStatus(t("baseEditFail") + t("baseNoGrid"), "err");
     return;
   }
   const rawUrl = run.baseUrl + (run.baseUrl.includes("?") ? "&" : "?") + "edit=" + Date.now();

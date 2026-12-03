@@ -1190,7 +1190,7 @@ def run_export_gif(run_dir: Path, state: str | None = None, scale: int = 1) -> d
 
 class CurationHandler(BaseHTTPRequestHandler):
     run_dir: Path = Path(".")
-    lang: str = "en"
+    lang: str = "zh-CN"
 
     def log_message(self, *_args):  # quieter console
         pass
@@ -1769,11 +1769,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0, help="0 picks a free port")
     parser.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
-    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="en", help="initial UI language (toggleable in the webview)")
+    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="zh-CN", help="initial UI language (toggleable in the webview)")
 
 
 def run(*, run_dir: Path, host: str = "127.0.0.1", port: int = 0,
-        no_open: bool = False, lang: str = "en") -> int:
+        no_open: bool = False, lang: str = "zh-CN") -> int:
     """Serve the curation webview until interrupted.
 
     Keyword-only, matching the `cli.COMMANDS` run-fn convention (`run_fn(**vars(args))`),

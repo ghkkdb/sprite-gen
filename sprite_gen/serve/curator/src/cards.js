@@ -192,7 +192,7 @@ function renderCard(state, frame) {
   const shortLabel = customName || (isClone ? STR[lang].cloneBadge(srcName) : (frame.label ? frame.label : `#${frame.index}`));
   // 풀네임(복사 대상) — 에이전트가 그대로 집어가도록 런-상대 파일 경로 + 라벨.
   const relPath = (frame.url || "").replace(/^\/run\//, "");
-  const fullName = (customName ? `${customName} · ` : "") + (isClone ? `${srcName} 복제 · ${relPath}` : [frame.label, relPath].filter(Boolean).join(" · ") || shortLabel) + " · " + t("tRenameHint");
+  const fullName = (customName ? `${customName} · ` : "") + (isClone ? `${srcName} ${t("cloneSuffix")} · ${relPath}` : [frame.label, relPath].filter(Boolean).join(" · ") || shortLabel) + " · " + t("tRenameHint");
   const titleCls = isClone ? "idx clone-badge" : "idx";
   const linkBtn = !isClone ? "" : (isLinkedClone(state.name, frame.index)
     ? `<button type="button" class="ghost link-state-btn unlink-btn" data-tip="${t("tUnlink")}" aria-label="unlink">` +

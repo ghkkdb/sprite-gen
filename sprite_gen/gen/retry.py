@@ -74,6 +74,7 @@ UNTAKEN: dict[str, frozenset[int]] = {
     address.OPENAI: frozenset({429, 503}),
     address.XAI: frozenset({429}),
     address.HIGGSFIELD: frozenset({429}),
+    address.GEMINI: frozenset({429, 503}),
 }
 ACT_FIRST: dict[str, frozenset[str]] = {
     address.ANTHROPIC: frozenset({"enforced_spend_limit_reached"}),
@@ -81,6 +82,7 @@ ACT_FIRST: dict[str, frozenset[str]] = {
                          "project_spend_limit_exceeded", "organization_usage_limit_exceeded", "insufficient_quota"}),
     address.XAI: frozenset(),
     address.HIGGSFIELD: frozenset(),
+    address.GEMINI: frozenset(),
 }
 GET_AGAIN = frozenset({429, 500, 502, 503, 504, 529})
 

@@ -321,7 +321,8 @@ function breatheComposeForPreview(base, cfg, phase, referenceKey) {
     if (!(err instanceof BreatheRefused)) throw err;
     if (_breatheWarned !== err.message) {
       _breatheWarned = err.message;
-      setStatus(`호흡 미리보기 중단 — 이 설정은 굽기에서도 거부된다: ${err.message}`, "err");
+      const msgFn = typeof t === "function" ? t("breathePreviewStop") : null;
+      setStatus(typeof msgFn === "function" ? msgFn(err.message) : err.message, "err");
     }
     return base;
   }

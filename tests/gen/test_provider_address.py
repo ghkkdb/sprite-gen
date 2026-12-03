@@ -24,7 +24,7 @@ from PIL import Image
 
 from http_answer import Answer
 from sprite_gen import gen
-from sprite_gen.gen import anthropic_api, facing_vision, openai_provider, retry, video, xai
+from sprite_gen.gen import anthropic_api, facing_vision, gemini_provider, openai_provider, retry, video, xai
 
 ROOT = Path(__file__).resolve().parents[2]
 URLOPEN = urllib.request.urlopen
@@ -38,6 +38,7 @@ DEFAULTS = {
     "xai": ("SPRITE_GEN_XAI_BASE_URL", "https://api.x.ai/v1"),
     "anthropic": ("SPRITE_GEN_ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1"),
     "higgsfield": ("SPRITE_GEN_HIGGSFIELD_BASE_URL", "https://api.higgsfield.ai"),
+    "gemini": ("SPRITE_GEN_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
 }
 
 
@@ -92,6 +93,19 @@ def _answer(method: str, path: str, headers: dict[str, str] | None = None) -> tu
         ("POST", "/anthropic/messages/batches"): {"id": "msgbatch_01", "processing_status": "in_progress"},
         ("GET", "/anthropic/messages/batches/msgbatch_01"): {"id": "msgbatch_01", "processing_status": "ended",
                                                              "results_url": RESULTS},
+        ("POST", "/gemini/models/gemini-2.5-flash-image:generateContent"): {
+            "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": _png_b64((255, 0, 255))}}]}}]
+        },
+        ("POST", "/gemini/models/gemini-2.5-flash:generateContent"): {
+            "candidates": [{"content": {"parts": [{"text": "right"}]}}]
+        },
+        ("POST", "/gemini/models/veo-2.0-generate-001:predictLongRunning"): {
+            "name": "models/veo-2.0-generate-001/operations/op-1"
+        },
+        ("GET", "/gemini/models/veo-2.0-generate-001/operations/op-1"): {
+            "done": True,
+            "response": {"generateVideoResponse": {"generatedSamples": [{"video": {"uri": CLIP}}]}},
+        },
     }
     if (method, route.path) == ("POST", "/anthropic/messages"):
         return 200, {"Content-Type": "text/event-stream"}, SSE
@@ -186,6 +200,20 @@ def _claude_batch(tmp_path):
     assert set(anthropic_api.batch_results(KEY, ended)) == {"c1"}
 
 
+def _gemini_image(tmp_path):
+    gen.generate_image("gemini", "a blue square", tmp_path / "gemini.png")
+
+
+def _gemini_vision(tmp_path):
+    gemini_provider.GeminiProvider().inspect_facing(_png(tmp_path), tmp_path)
+
+
+def _gemini_video(tmp_path):
+    request = video.VideoRequest(image=_png(tmp_path), prompt="sway", out=tmp_path / "gemini.mp4", provider="gemini")
+    result = video.generate_video(request, sleep=lambda s: None)
+    assert result.out.read_bytes() == MP4
+
+
 SITES = {
     "openai-image": (_openai_image, "openai", [("POST", "/openai/images/generations")]),
     "openai-vision": (_openai_vision, "openai", [("POST", "/openai/responses")]),
@@ -197,6 +225,12 @@ SITES = {
     "claude-batch": (_claude_batch, "anthropic", [
         ("POST", "/anthropic/messages/batches"), ("GET", "/anthropic/messages/batches/msgbatch_01"),
         ("GET", "/anthropic/sprite-gen/fetch?url=" + urllib.parse.quote(RESULTS, safe=""))]),
+    "gemini-image": (_gemini_image, "gemini", [("POST", "/gemini/models/gemini-2.5-flash-image:generateContent")]),
+    "gemini-vision": (_gemini_vision, "gemini", [("POST", "/gemini/models/gemini-2.5-flash:generateContent")]),
+    "gemini-video": (_gemini_video, "gemini", [
+        ("POST", "/gemini/models/veo-2.0-generate-001:predictLongRunning"),
+        ("GET", "/gemini/models/veo-2.0-generate-001/operations/op-1"),
+        ("GET", "/gemini/sprite-gen/fetch?url=" + urllib.parse.quote(CLIP, safe=""))]),
 }
 
 

@@ -31,9 +31,9 @@ async function boot() {
   // (표시는 boot 끝의 최종 setStatus 자리에서 — 중간 상태 메시지에 덮이지 않게)
   const healParts = [];
   if (run.heal) {
-    if (run.heal.healed && run.heal.healed.length) healParts.push(`엔진 갱신 반영: ${run.heal.healed.join(", ")}`);
-    if (run.heal.kept_stale && run.heal.kept_stale.length) healParts.push(`원본 없음(구엔진 유지): ${run.heal.kept_stale.join(", ")}`);
-    if (run.heal.failed && run.heal.failed.length) healParts.push(`재계산 실패(이전 세대 유지): ${run.heal.failed.join(", ")}`);
+    if (run.heal.healed && run.heal.healed.length) healParts.push(t("healHealed")(run.heal.healed.join(", ")));
+    if (run.heal.kept_stale && run.heal.kept_stale.length) healParts.push(t("healKeptStale")(run.heal.kept_stale.join(", ")));
+    if (run.heal.failed && run.heal.failed.length) healParts.push(t("healFailed")(run.heal.failed.join(", ")));
   }
   // pixel-unfake twin state must resolve BEFORE first render (frameUrl reads it):
   // per-state truth = states.<state>.pixel_unfake override > run-wide default > on.
@@ -140,7 +140,7 @@ async function boot() {
     if (migrated.length) {
       for (const s of migrated) rebuildState(s.name);
       scheduleSave();
-      setStatus(`호흡 레이어로 자동 이전: ${migrated.map((s) => s.name).join(", ")}`);
+      setStatus(t("breatheMigrated")(migrated.map((s) => s.name).join(", ")));
     }
   }
   // breathe 가 켜진 채 anatomy 캐시 없이 로드된 줄: 서버에 물어 채운다. 안 그러면 미리보기가
@@ -156,7 +156,7 @@ async function boot() {
       await Promise.all(need.map(async (s) => {
         try { if (await ensureBreatheAnatomy(s.name)) filled.push(s.name); }
         catch (err) {
-          setStatus(`${s.name} 호흡 해부 로드 실패 — 미리보기가 숨쉬지 않는다: ${err.message}`, "err");
+          setStatus(t("breatheAnatomyFail")(s.name, err.message), "err");
         }
       }));
       if (filled.length) {

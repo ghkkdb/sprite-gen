@@ -38,7 +38,7 @@ class Provider:
 # The four providers' names, each written once: the keys every caller and every table of them (`retry`,
 # `workflow.capabilities`) names a provider by. A host, not an image provider: `OPENAI` is the API sprite-gen calls,
 # `base.PROVIDER_OPENAI` the image provider that calls it, two names that happen to be spelled alike.
-OPENAI, XAI, ANTHROPIC, HIGGSFIELD = "openai", "xai", "anthropic", "higgsfield"
+OPENAI, XAI, ANTHROPIC, HIGGSFIELD, GEMINI = "openai", "xai", "anthropic", "higgsfield", "gemini"
 
 PROVIDERS = {provider.name: provider for provider in (
     Provider(OPENAI, "SPRITE_GEN_OPENAI_BASE_URL", "https://api.openai.com/v1"),
@@ -46,6 +46,7 @@ PROVIDERS = {provider.name: provider for provider in (
     Provider(ANTHROPIC, "SPRITE_GEN_ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1"),
     # docs.higgsfield.ai (read 2026-12-01): every route sits on the root, `/{model}` and `/requests/{id}/status`.
     Provider(HIGGSFIELD, "SPRITE_GEN_HIGGSFIELD_BASE_URL", "https://api.higgsfield.ai"),
+    Provider(GEMINI, "SPRITE_GEN_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
 )}
 FETCH_PATH = "/sprite-gen/fetch"
 

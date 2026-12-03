@@ -70,9 +70,10 @@ from typing import Any, Callable
 
 from sprite_gen.spec.runio import atomic_write_text, refuse_overlap
 from sprite_gen.util.cli_kwargs import namespace_from_kwargs
-from . import address, higgsfield, prompt_parts, refusal, retry
+from . import address, gemini, higgsfield, prompt_parts, refusal, retry
 from . import handedness as handed_mod
-from .base import PROVIDER_ANTIGRAVITY, PROVIDER_GROK, PROVIDER_HIGGSFIELD, announce_api_billing, print_json
+from .base import PROVIDER_ANTIGRAVITY, PROVIDER_GEMINI, PROVIDER_GROK, PROVIDER_HIGGSFIELD, announce_api_billing, print_json
+from .gemini_provider import GeminiProvider
 from .facing import FACINGS, validate as validate_facing
 from sprite_gen.video import facing as facing_mod
 from .xai import (
@@ -85,8 +86,12 @@ from sprite_gen.util.console import utf8_streams
 
 DEFAULT_MODEL = "grok-imagine-video-1.5"
 # Who makes the clip: `--provider`, grok unless named. The report names it by these words.
-VIDEO_PROVIDERS = (PROVIDER_GROK, PROVIDER_HIGGSFIELD)
-REPORT_PROVIDER = {PROVIDER_GROK: "grok-imagine", PROVIDER_HIGGSFIELD: "higgsfield"}
+VIDEO_PROVIDERS = (PROVIDER_GROK, PROVIDER_HIGGSFIELD, PROVIDER_GEMINI)
+REPORT_PROVIDER = {
+    PROVIDER_GROK: "grok-imagine",
+    PROVIDER_HIGGSFIELD: "higgsfield",
+    PROVIDER_GEMINI: "gemini-veo",
+}
 # An image provider (`gen`) someone may name for a clip, and what it is told.
 ANTIGRAVITY_NO_CLIPS = ("the Antigravity CLI makes and edits pictures only and has no video tool; make the clip with "
                         f"{' or '.join(VIDEO_PROVIDERS)}")
@@ -316,10 +321,10 @@ class VideoRequest:
     image: Path | None
     prompt: str
     out: Path
-    duration: int | None = GROK_DURATION_DEFAULT  # None on higgsfield: the model's own
-    resolution: str | None = GROK_RESOLUTION_DEFAULT  # None on higgsfield: the model's own
+    duration: int | None = None  # defaults to GROK_DURATION_DEFAULT on grok only
+    resolution: str | None = None  # defaults to GROK_RESOLUTION_DEFAULT on grok only
     aspect_ratio: str | None = None
-    model: str | None = DEFAULT_MODEL  # None on higgsfield: `higgsfield.default_model`
+    model: str | None = None  # defaults to DEFAULT_MODEL on grok only
     generate_audio: bool | None = None  # None = API default
     last_frame: Path | None = None
     reference_images: list[Path] = field(default_factory=list)
@@ -327,6 +332,15 @@ class VideoRequest:
     facing: str = "right"
     facing_fix: str = "none"
     provider: str = PROVIDER_GROK
+
+    def __post_init__(self) -> None:
+        if self.provider == PROVIDER_GROK:
+            if self.duration is None:
+                self.duration = GROK_DURATION_DEFAULT
+            if self.resolution is None:
+                self.resolution = GROK_RESOLUTION_DEFAULT
+            if self.model is None:
+                self.model = DEFAULT_MODEL
 
     @property
     def mode(self) -> str:
@@ -887,10 +901,12 @@ def generate_video(
     sleep: Callable[[float], None] | None = None,
     poll_timeout: float | None = None,
 ) -> VideoResult:
-    """Generate one clip (`/videos/generations`, or Higgsfield's `request.provider`) and return a VideoResult.
+    """Generate one clip (`/videos/generations`, or Higgsfield/Gemini `request.provider`) and return a VideoResult.
     Raises SystemExit on any failure."""
     if request.provider == PROVIDER_HIGGSFIELD:
         return _generate_higgsfield(request, credential=credential, sleep=sleep, poll_timeout=poll_timeout)
+    if request.provider == PROVIDER_GEMINI:
+        return _generate_gemini(request, call=call, download=download, sleep=sleep, poll_timeout=poll_timeout)
     _only_grok_from_here("video", request.provider)
     # Late-bound so a test that monkeypatches the module-level transport never
     # reaches the network through a default captured at definition time.
@@ -1114,7 +1130,7 @@ def resume_video(
     sleep: Callable[[float], None] | None = None,
     poll_timeout: float | None = None,
 ) -> VideoResult:
-    """Ask again for a generation an earlier run left unfinished (`/videos/{request_id}`) and publish it.
+    """Ask again for a generation an earlier run left unfinished and publish it.
 
     No POST, so nothing is bought twice and no API-credit notice is due. Polled, downloaded,
     verified and published as any clip; cut short again, it is unfinished on the same id. The
@@ -1122,6 +1138,10 @@ def resume_video(
     call = call or http_json
     download = download or http_download
     sleep = sleep or time.sleep
+    if request.provider == PROVIDER_GEMINI:
+        return _resume_gemini(request.request_id, request.out, call=call if call is not http_json else None,
+                              download=download if download is not http_download else None,
+                              sleep=sleep, poll_timeout=poll_timeout)
     request_id = request.request_id.strip()
     if not REQUEST_ID.fullmatch(request_id):
         raise SystemExit(
@@ -1265,6 +1285,207 @@ def _resume_higgsfield(request_id: str, out: Path, *, credential: Any = None,
     )
 
 
+def _validate_gemini(request: VideoRequest) -> None:
+    validate_facing(request.facing, request.facing_fix)
+    if request.direction not in (None, *handed_mod.VIEWS):
+        raise SystemExit("video: --direction must be side, front, back, front_diagonal or back_diagonal")
+    if request.facing_fix not in facing_mod.FIXES:
+        raise SystemExit("video: --facing-fix must be mirror or none")
+    if not request.prompt.strip():
+        raise SystemExit("video: empty prompt; pass --prompt or --prompt-file")
+    if request.image is None and request.last_frame is None and not request.reference_images:
+        raise SystemExit("video: nothing to animate — pass --image, --last-frame and/or --reference")
+    if request.direction == handed_mod.VIEW_SIDE and request.image is None:
+        raise SystemExit("video: --direction side requires --image")
+    for flag, paths in (("--image", [request.image]), ("--last-frame", [request.last_frame]),
+                        ("--reference", request.reference_images)):
+        for path in paths:
+            if path is not None:
+                _require_still(path, flag)
+
+
+def _gemini_unfinished(verb: str, stopped: gemini.JobUnfinished, *, model: Any, out: Path) -> GenerationUnfinished:
+    made = "the clip is made and may be billed" if stopped.made else "it may still finish and be billed"
+    return GenerationUnfinished(
+        f"{verb}: generation {stopped.job_id} {stopped.said}; {made} — "
+        f"{_ask_again(stopped.job_id, out, PROVIDER_GEMINI)}",
+        verb=verb,
+        request_id=stopped.job_id,
+        auth_source=gemini.AUTH_SOURCE_API_KEY,
+        model=model,
+        out=out,
+        polls=stopped.polls,
+        polls_refused=stopped.polls_refused,
+        polls_unanswered=stopped.polls_unanswered,
+        last_http=stopped.last_http,
+        last_status=stopped.last_status,
+        last_error=stopped.last_error,
+        elapsed_seconds=stopped.elapsed_seconds,
+        downloads=stopped.downloads,
+        last_download=stopped.last_download,
+        provider=REPORT_PROVIDER[PROVIDER_GEMINI],
+    )
+
+
+def _gemini_clip(verb: str, job: gemini.VideoJob, *, out: Path) -> None:
+    if not _is_mp4(job.data):
+        raise GenerationUnfinished(
+            f"{verb}: generation {job.id} is done, but its download brought {len(job.data)} bytes that are not an mp4 "
+            f"(no ftyp box); the clip is made and may be billed — {_ask_again(job.id, out, PROVIDER_GEMINI)}",
+            verb=verb,
+            request_id=job.id,
+            auth_source=gemini.AUTH_SOURCE_API_KEY,
+            model=job.model,
+            out=out,
+            polls=job.polls,
+            polls_refused=job.polls_refused,
+            polls_unanswered=job.polls_unanswered,
+            last_http=None,
+            last_status="done",
+            last_error=None,
+            elapsed_seconds=job.elapsed_seconds,
+            downloads=job.downloads,
+            last_download={"http": None, "error": "not an mp4 (no ftyp box)", "bytes": len(job.data)},
+            provider=REPORT_PROVIDER[PROVIDER_GEMINI],
+        )
+    _publish_clip(job.data, out)
+
+
+def _generate_gemini(
+    request: VideoRequest,
+    *,
+    call: HttpCall | None = None,
+    download: Download | None = None,
+    sleep: Callable[[float], None] | None = None,
+    poll_timeout: float | None = None,
+) -> VideoResult:
+    verb = "video"
+    _validate_gemini(request)
+    out = request.out.expanduser().resolve()
+    image, last_frame = _resolved(request.image), _resolved(request.last_frame)
+    references = [path.expanduser().resolve() for path in request.reference_images]
+
+    facing_report = None
+    if request.direction == handed_mod.VIEW_SIDE:
+        parts = side_view_prompt(request.prompt, request.facing)
+        for line in prompt_parts.note_lines(parts):
+            print(f"[video] {line}", file=sys.stderr)
+        request = replace(request, prompt=parts.text)
+        corrected = out.with_suffix(".facing.png")
+        facing_report = facing_mod.prepare_still(
+            image, corrected, facing=request.facing, fix=request.facing_fix, backend=GeminiProvider(),
+        )
+        image = corrected
+
+    timeout = POLL_TIMEOUT_SECONDS if poll_timeout is None else poll_timeout
+    op_id, model_name, started, api_key = gemini.submit_video(
+        request.prompt,
+        image=image,
+        last_frame=last_frame,
+        reference_images=references,
+        model=request.model,
+        aspect_ratio=request.aspect_ratio,
+        duration=request.duration,
+        resolution=request.resolution,
+        generate_audio=request.generate_audio,
+        verb=verb,
+        call=call,
+        sleep=sleep,
+        poll_timeout=timeout,
+    )
+    try:
+        job = gemini.poll_and_download_video(
+            op_id,
+            model=model_name,
+            verb=verb,
+            api_key=api_key,
+            call=call,
+            download=download,
+            sleep=sleep,
+            started=started,
+            poll_timeout=timeout,
+        )
+    except gemini.JobUnfinished as stopped:
+        raise _gemini_unfinished(verb, stopped, model=model_name, out=out) from None
+    _gemini_clip(verb, job, out=out)
+    inputs: dict[str, Any] = {}
+    if image is not None:
+        inputs["image"] = str(image)
+    if last_frame is not None:
+        inputs["last_frame"] = str(last_frame)
+    if references:
+        inputs["reference_images"] = [str(path) for path in references]
+    return VideoResult(
+        out=out,
+        bytes=len(job.data),
+        model=job.model or model_name,
+        request_id=job.id,
+        auth_source=gemini.AUTH_SOURCE_API_KEY,
+        elapsed_seconds=job.elapsed_seconds,
+        polls=job.polls,
+        polls_refused=job.polls_refused,
+        polls_unanswered=job.polls_unanswered,
+        downloads=job.downloads,
+        duration_requested=request.duration,
+        host=job.host,
+        image=image,
+        prompt=request.prompt,
+        resolution=request.resolution or "",
+        aspect_ratio=request.aspect_ratio,
+        generate_audio=request.generate_audio,
+        mode=request.mode,
+        inputs=inputs,
+        facing=facing_report,
+        extra={"transport": "gemini-api"},
+        provider=REPORT_PROVIDER[PROVIDER_GEMINI],
+    )
+
+
+def _resume_gemini(
+    request_id: str,
+    out: Path,
+    *,
+    call: HttpCall | None = None,
+    download: Download | None = None,
+    sleep: Callable[[float], None] | None = None,
+    poll_timeout: float | None = None,
+) -> VideoResult:
+    verb = "video-resume"
+    op_id = gemini.validate_operation_id(request_id, verb=verb)
+    out = out.expanduser().resolve()
+    timeout = POLL_TIMEOUT_SECONDS if poll_timeout is None else poll_timeout
+    try:
+        job = gemini.poll_and_download_video(
+            op_id,
+            model=None,
+            verb=verb,
+            call=call,
+            download=download,
+            sleep=sleep,
+            poll_timeout=timeout,
+        )
+    except gemini.JobUnfinished as stopped:
+        raise _gemini_unfinished(verb, stopped, model=None, out=out) from None
+    _gemini_clip(verb, job, out=out)
+    return VideoResult(
+        out=out,
+        bytes=len(job.data),
+        model=job.model,
+        request_id=job.id,
+        auth_source=gemini.AUTH_SOURCE_API_KEY,
+        elapsed_seconds=job.elapsed_seconds,
+        polls=job.polls,
+        polls_refused=job.polls_refused,
+        polls_unanswered=job.polls_unanswered,
+        downloads=job.downloads,
+        duration_requested=None,
+        host=job.host,
+        mode=MODE_RESUME,
+        extra={"transport": "gemini-api"},
+        provider=REPORT_PROVIDER[PROVIDER_GEMINI],
+    )
+
+
 def _add_prompt_and_report(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--prompt")
     parser.add_argument("--prompt-file", type=Path)
@@ -1284,10 +1505,10 @@ def _add_provider(parser: argparse.ArgumentParser, help: str) -> None:
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    _add_provider(parser, f"who makes the clip: grok (default, {DEFAULT_MODEL}) or higgsfield (the `higgsfield` CLI "
+    _add_provider(parser, f"who makes the clip: grok (default, {DEFAULT_MODEL}), higgsfield (the `higgsfield` CLI "
                           f"login, else HF_API_KEY_ID/HF_API_KEY_SECRET billed per call; default model "
-                          f"{higgsfield.DEFAULT_VIDEO_MODEL}). On higgsfield every flag below goes only to a model "
-                          "that takes it, and is refused otherwise")
+                          f"{higgsfield.DEFAULT_VIDEO_MODEL}), or gemini (GEMINI_API_KEY, Veo {gemini.DEFAULT_VIDEO_MODEL}). "
+                          "On higgsfield every flag below goes only to a model that takes it, and is refused otherwise")
     parser.add_argument("--direction", choices=handed_mod.VIEWS, help="sprite view; side opts into facing inspection before video generation")
     parser.add_argument("--facing", choices=FACINGS, default="right", help="with --direction side: required direction (default right)")
     parser.add_argument("--facing-fix", choices=facing_mod.FIXES, default="none", help="with --direction side: record only (none, default), or opt into mirror")
@@ -1314,7 +1535,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     audio.add_argument("--no-audio", dest="generate_audio", action="store_false", help="silent clip")
 
 
-GROK_ONLY = "grok only: sprite-gen extends and edits clips on Grok Imagine; higgsfield is refused"
+GROK_ONLY = "grok only: sprite-gen extends and edits clips on Grok Imagine; higgsfield and gemini are refused"
 
 
 def add_extend_arguments(parser: argparse.ArgumentParser) -> None:
@@ -1335,7 +1556,7 @@ def add_edit_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_resume_arguments(parser: argparse.ArgumentParser) -> None:
-    _add_provider(parser, "who took the request: grok (default) or higgsfield, as the unfinished run's line names it")
+    _add_provider(parser, "who took the request: grok (default), higgsfield or gemini, as the unfinished run's line names it")
     parser.add_argument("--request-id", required=True,
                         help="the request_id an unfinished video / video-extend / video-edit / video-resume run named")
     parser.add_argument("--out", required=True, type=Path, help="destination .mp4")

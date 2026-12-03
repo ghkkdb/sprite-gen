@@ -28,7 +28,8 @@ class _Vision:
 
 
 def prepare_still(source: Path, out: Path, *, facing: str = "right", fix: str = "none",
-                  credential: Credential | None = None, call: HttpCall | None = None) -> dict:
+                  credential: Credential | None = None, call: HttpCall | None = None,
+                  backend: object | None = None) -> dict:
     """Inspect once on the video provider; copy unchanged unless correction is opted in."""
     policy.validate(facing, fix)
     if fix not in FIXES:
@@ -37,7 +38,7 @@ def prepare_still(source: Path, out: Path, *, facing: str = "right", fix: str = 
     if source == out:
         raise SystemExit("video facing: corrected copy must not overwrite the source")
     publish_png(source.read_bytes(), out, label="video-facing")
-    observed = policy.inspect(_Vision(credential, call), out, out.parent)
+    observed = policy.inspect(backend if backend is not None else _Vision(credential, call), out, out.parent)
     report = {**observed, "requested": facing, "fix": fix, "action": "none",
               "source": str(source), "source_sha256": digest(source), "out": str(out),
               "final_direction": observed["direction"], "final_direction_source": "observation"}
