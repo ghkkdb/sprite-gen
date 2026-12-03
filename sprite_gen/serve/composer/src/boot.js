@@ -18,7 +18,8 @@ function applyText() {
 async function boot() {
   let state = {};
   try { state = await apiGetState(); } catch (_) { /* serve blank */ }
-  lang = new URLSearchParams(location.search).get("lang") || state.lang || "en";
+  const requested = new URLSearchParams(location.search).get("lang");
+  lang = Object.hasOwn(STR, requested) ? requested : (state.lang || "en");
   session.mount = state.mount || null;
 
   applyText();

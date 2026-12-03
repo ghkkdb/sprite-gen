@@ -10,7 +10,7 @@ async function boot() {
       if (run.busy) {
         // 재추출 진행 중 — 정식 로딩 패널(진행 바·현재 행)을 띄우고 끝나면 자동 재시도.
         // busy 응답에는 run.lang 이 실려 온다 (첫 탭도 서버 --lang 로 렌더).
-        lang = new URLSearchParams(location.search).get("lang") || run.lang || lang || "en";
+        lang = selectedLanguage(run.lang || lang);
         document.documentElement.lang = lang;
         renderLoadingPanel();
         startOpProgressWatch(() => window.location.reload());
@@ -24,7 +24,7 @@ async function boot() {
     return;
   }
   // initial language: ?lang= (set by the toggle) overrides the server --lang
-  lang = new URLSearchParams(location.search).get("lang") || run.lang || "en";
+  lang = selectedLanguage(run.lang);
   document.documentElement.lang = lang;
   // 자가치유 보고 (실시간 계약): 서버가 이번 로드에서 stale 프레임을 재계산했으면
   // 조용히 알려만 준다 — '재추출' 버튼/개념은 없다. raw 가 없어 못 고친 행도 관측.

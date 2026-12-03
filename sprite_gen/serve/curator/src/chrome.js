@@ -38,7 +38,7 @@ gridToggle.addEventListener("click", () => {
 
 // language toggle reloads with ?lang= so preview rAF loops are not duplicated
 langToggle.addEventListener("click", () => {
-  const next = lang === "en" ? "ko" : "en";
+  const next = { en: "ko", ko: "zh-CN", "zh-CN": "en" }[lang] || "en";
   const u = new URL(location.href);
   u.searchParams.set("lang", next);
   location.href = u.toString();

@@ -138,14 +138,27 @@ def logins_on(env: Mapping[str, str] | None = None) -> bool:
 
 
 def provider_binary(name: str) -> str:
-    """Resolve a provider CLI through PATH, including Windows PATHEXT shims.
+    """Resolve a provider CLI through PATH or the Windows Codex desktop install.
 
     npm installs provider CLIs as ``.cmd`` shims on Windows. ``CreateProcess``
-    does not resolve those from a bare name, while ``shutil.which`` does. A
-    missing command stays bare so the provider spawn still owns the observable
-    failure instead of introducing a second availability answer here.
+    does not resolve those from a bare name, while ``shutil.which`` does.
+    Codex desktop can bundle its CLI outside PATH in a versioned directory.
     """
-    return shutil.which(name) or name
+    binary = shutil.which(name)
+    if binary:
+        return binary
+    if sys.platform == "win32" and name == PROVIDER_CODEX:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            bin_dir = Path(local_app_data) / "OpenAI" / "Codex" / "bin"
+            try:
+                candidates = (path for path in bin_dir.glob("*/codex.exe") if path.is_file())
+                bundled = max(candidates, key=lambda path: path.stat().st_mtime_ns, default=None)
+            except OSError:
+                bundled = None
+            if bundled is not None:
+                return str(bundled)
+    return name
 
 
 # The words of the two notices a person must see on their terminal even when a batch verb keeps a

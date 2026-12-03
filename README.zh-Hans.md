@@ -90,6 +90,27 @@ flowchart LR
 
 ## 快速开始
 
+### Windows 中文生成工作台
+
+在项目目录打开 PowerShell。首次使用时创建虚拟环境并安装项目：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+```
+
+启动工作台：
+
+```powershell
+.\.venv\Scripts\python.exe -m sprite_gen.cli compose --studio --lang zh-CN
+```
+
+浏览器会打开中文生成页。首次使用 Codex 时，点击「检查 Codex 登录」和「打开 Codex 登录」，在打开的登录页面使用 ChatGPT 账号登录。上传角色图或输入角色描述，勾选动作，设置帧数、帧率和循环选项，然后点击「生成动作」。生成完成后选择「打开筛帧与导出」，即可在中文界面重新生成候选帧、补帧、预览和下载。想要仅生成角色图，可以选择「用 Codex 画角色」后点击「仅生成角色图」。
+
+已有项目保存在 `outputs` 下。在「已有动作项目」输入文件夹名称，例如 `hero`，可以继续缺失的动作或打开筛帧页。服务默认监听本机。工作台的生成按钮使用 Codex 的 ChatGPT 登录，原有命令行仍提供其他模型路线。
+
+### 命令行
+
 ```bash
 # 安装（Pillow、NumPy）到全新虚拟环境 —— venv 是唯一受支持的解释器
 python3 -m venv .venv && source .venv/bin/activate

@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>精灵生成工作台 · sprite-gen</title>
+  <link rel="stylesheet" href="/composer.css">
+  <link rel="stylesheet" href="/studio/studio.css">
+  <script src="/studio/studio.js" defer></script>
+</head>
+<body class="studio">
+  <header class="studio-header">
+    <strong>sprite-gen</strong>
+    <nav aria-label="工作台导航">
+      <a href="/studio" aria-current="page">生成动作</a>
+      <a href="/?lang=zh-CN">手动组帧</a>
+    </nav>
+    <button class="btn" id="check-auth" type="button">检查 Codex 登录</button>
+  </header>
+  <main class="studio-main">
+    <div class="studio-intro">
+      <h1>精灵生成工作台</h1>
+      <p>上传角色图或输入角色描述，选择动作，生成透明精灵图集。</p>
+      <div class="studio-auth">
+        <p id="auth-status" role="status" hidden></p>
+        <button class="btn" id="open-login" type="button" hidden>打开 Codex 登录</button>
+      </div>
+    </div>
+    <div class="studio-layout">
+      <form id="generation">
+        <section class="studio-panel">
+          <h2>角色</h2>
+          <label for="project-id" class="field-label">项目名称</label>
+          <input id="project-id" required maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" value="hero-new" aria-describedby="project-help">
+          <p id="project-help" class="field-help">使用字母、数字、下划线或连字符。</p>
+          <fieldset class="source-choice">
+            <legend>角色来源</legend>
+            <label><input type="radio" name="source" value="upload" checked> 上传已有图片</label>
+            <label><input type="radio" name="source" value="prompt"> 用 Codex 画角色</label>
+          </fieldset>
+          <div id="upload-group">
+            <label for="character" class="field-label">选择角色图</label>
+            <input id="character" type="file" accept=".png,.jpg,.jpeg,.webp">
+            <p class="field-help">PNG、JPEG 或 WebP，最大 16 MiB。建议使用完整的全身图。</p>
+          </div>
+          <div id="prompt-group" hidden>
+            <label for="character-prompt" class="field-label">角色描述</label>
+            <textarea id="character-prompt" rows="3" maxlength="4000" placeholder="例如：朝右站立的像素风冒险者，全身入画，纯色背景"></textarea>
+          </div>
+        </section>
+        <section class="studio-panel">
+          <h2>动作与帧数</h2>
+          <div id="actions-grid" class="motion-grid" aria-label="动作设置"></div>
+          <label class="motion-loop"><input id="pixel-unfake" type="checkbox" checked> 像素对齐</label>
+          <p class="field-help">像素画建议开启。网页重画和补帧需要像素对齐。</p>
+          <div class="studio-buttons">
+            <button class="btn btn--accent" id="generate" type="submit" value="actions">生成动作</button>
+            <button class="btn" id="image-only" type="submit" value="image" hidden>仅生成角色图</button>
+          </div>
+        </section>
+      </form>
+      <aside class="studio-side">
+        <section class="studio-panel job-panel">
+          <h2>预览与进度</h2>
+          <div class="studio-preview">
+            <img id="preview-image" alt="角色或生成的图集" hidden>
+            <p id="preview-empty">选择角色图后在这里预览</p>
+          </div>
+          <div id="job-status" role="status" aria-live="polite">等待生成</div>
+          <progress id="job-progress" hidden aria-label="生成进度"></progress>
+          <pre id="job-error" hidden></pre>
+          <div class="studio-buttons">
+            <button class="btn btn--accent" id="open-curation" hidden type="button">打开筛帧与导出</button>
+            <a class="btn" id="download-image" hidden download>下载 PNG</a>
+          </div>
+        </section>
+        <section class="studio-panel existing-panel">
+          <h2>已有动作项目</h2>
+          <form id="existing">
+            <label for="existing-id" class="field-label">项目名称</label>
+            <input id="existing-id" placeholder="例如 hero" required>
+            <div class="studio-buttons">
+              <button class="btn" type="submit" value="resume">继续生成</button>
+              <button class="btn" type="submit" value="open">打开筛帧</button>
+            </div>
+            <p id="output-root" class="field-help"></p>
+          </form>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

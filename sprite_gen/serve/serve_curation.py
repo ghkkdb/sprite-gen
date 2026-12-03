@@ -1769,7 +1769,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0, help="0 picks a free port")
     parser.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
-    parser.add_argument("--lang", choices=["en", "ko"], default="en", help="initial UI language (toggleable in the webview)")
+    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="en", help="initial UI language (toggleable in the webview)")
 
 
 def run(*, run_dir: Path, host: str = "127.0.0.1", port: int = 0,

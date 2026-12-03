@@ -47,6 +47,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from sprite_gen.frames.unpack_atlas import import_png_groups
+from sprite_gen.serve.studio import STUDIO_PAGE, STUDIO_PREFIX, Studio
 from sprite_gen.spec.runio import REQUEST_FILENAME
 from sprite_gen.util.console import utf8_streams
 
@@ -280,6 +281,7 @@ class ComposeHandler(BaseHTTPRequestHandler):
     # Set by run(); the read-only library root. A mount replaces it in-process.
     mount_root: Path | None = None
     lang: str = "en"
+    studio: Studio | None = None
 
     def log_message(self, *args) -> None:  # keep the console quiet
         pass
@@ -311,9 +313,26 @@ class ComposeHandler(BaseHTTPRequestHandler):
             return
         self._send_file(target)
 
+    @staticmethod
+    def open_curation(run_dir: Path, lang: str) -> str:
+        port = _free_port()
+        process = subprocess.Popen(
+            [sys.executable, "-m", "sprite_gen.serve.serve_curation",
+             "--run-dir", str(run_dir), "--port", str(port), "--no-open", "--lang", lang],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if not _wait_ready(port):
+            if process.poll() is None:
+                process.terminate()
+            raise TimeoutError("curation server did not become ready")
+        return f"http://127.0.0.1:{port}/"
+
     # ── routes ───────────────────────────────────────────────────────
     def do_GET(self) -> None:
         path = urlparse(self.path).path
+        if self.studio and (path == STUDIO_PAGE or path.startswith(STUDIO_PREFIX)):
+            self.studio.handle(self, path)
+            return
         if path == "/":
             index = COMPOSER_DIR / "index.html"
             if not index.is_file():
@@ -367,6 +386,9 @@ class ComposeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        if self.studio and path.startswith(STUDIO_PREFIX):
+            self.studio.handle(self, path, post=True)
+            return
         if path == Route.MOUNT:
             length = int(self.headers.get("Content-Length", 0))
             try:
@@ -452,16 +474,12 @@ class ComposeHandler(BaseHTTPRequestHandler):
             if not (run_dir / REQUEST_FILENAME).is_file():
                 self._send_json({Wire.ERROR: f"not a run dir (no sprite-request.json): {run_dir}"}, 404)
                 return
-            port = _free_port()
-            subprocess.Popen(
-                [sys.executable, "-m", "sprite_gen.serve.serve_curation",
-                 "--run-dir", str(run_dir), "--port", str(port), "--no-open"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            if not _wait_ready(port):
-                self._send_json({Wire.ERROR: "curation server did not become ready"}, 504)
+            try:
+                url = self.open_curation(run_dir, self.lang)
+            except TimeoutError as exc:
+                self._send_json({Wire.ERROR: str(exc)}, 504)
                 return
-            self._send_json({Wire.URL: f"http://127.0.0.1:{port}/"})
+            self._send_json({Wire.URL: url})
             return
         self._send_json({Wire.ERROR: "not found", Wire.PATH: path}, 404)
 
@@ -474,25 +492,30 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0, help="0 picks a free port")
     parser.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
-    parser.add_argument("--lang", choices=["en", "ko"], default="en",
+    parser.add_argument("--lang", choices=["en", "ko", "zh-CN"], default="en",
                         help="initial UI language (toggleable in the webview)")
+    parser.add_argument("--studio", action="store_true", help="open the Chinese Codex generation studio")
+    parser.add_argument("--output-dir", type=Path, default=Path("outputs"),
+                        help="root folder for generation studio projects")
 
 
 def run(*, dir: Path | None = None, host: str = "127.0.0.1", port: int = 0,
-        no_open: bool = False, lang: str = "en") -> int:
+        no_open: bool = False, lang: str = "en", studio: bool = False,
+        output_dir: Path = Path("outputs")) -> int:
     """Serve the composition canvas until interrupted. Keyword-only, matching the
     `cli.COMMANDS` run-fn convention (`run_fn(**vars(args))`)."""
     if not COMPOSER_DIR.is_dir():
         raise SystemExit(f"missing composer SPA dir: {COMPOSER_DIR}")
     ComposeHandler.mount_root = dir.expanduser().resolve() if dir else None
     ComposeHandler.lang = lang
+    ComposeHandler.studio = Studio(output_dir.expanduser())
     if ComposeHandler.mount_root and not ComposeHandler.mount_root.is_dir():
         raise SystemExit(f"not a directory: {ComposeHandler.mount_root}")
 
     handler = partial(ComposeHandler)
     server = ThreadingHTTPServer((host, port), handler)
     host, port = server.server_address
-    url = f"http://{host}:{port}/"
+    url = f"http://{host}:{port}{STUDIO_PAGE if studio else '/'}"
     print(f"sprite-gen composition canvas: {url}")
     print(f"  mounted: {ComposeHandler.mount_root or '(none — mount a folder in the UI)'}")
     print("  Ctrl-C to stop.")

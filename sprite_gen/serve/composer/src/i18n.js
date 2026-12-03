@@ -64,12 +64,26 @@ const STR = {
     openCuration: "큐레이션 뷰 열기",
     opening: "큐레이션 뷰 여는 중...",
     openFail: (m) => `열기 실패: ${m}`,
+    langLabel: "简体中文",
+  },
+  "zh-CN": {
+    title: "手动组帧", mount: "打开文件夹", remount: "更换文件夹", openImage: "打开图片",
+    treeHead: "素材库", emptyTitle: "用已有图片制作精灵动画",
+    emptySub: "打开文件夹，把图片拖到对应的动作行。组帧不会修改原图。",
+    emptyMount: "打开文件夹", addRow: "+ 添加动作行", newRowName: "new-state",
+    rowEmptyHint: "把图片拖到这里", frames: (n) => `${n} 帧`, deleteRow: "删除动作行",
+    mountPrompt: "输入文件夹的绝对路径", mounted: (p) => p, mountFail: (m) => `打开失败：${m}`,
+    browseFail: (m) => `浏览失败：${m}`, ready: "就绪", dropAdded: (name, row) => `已将 ${name} 添加到 ${row}`,
+    noMount: "尚未打开文件夹", build: "生成组帧项目", building: "正在组帧…",
+    buildPrompt: "输入输出目录的绝对路径", buildDone: (states, frames) => `已创建 ${states} 个动作、${frames} 帧`,
+    buildFail: (m) => `组帧失败：${m}`, needRows: "请先在动作行中添加图片。",
+    openCuration: "打开筛帧页面", opening: "正在打开筛帧页面…", openFail: (m) => `打开失败：${m}`,
     langLabel: "English",
   },
 };
 
 let lang = "en";
 function t(key, ...args) {
-  const v = STR[lang][key];
+  const v = STR[lang]?.[key] ?? STR.en[key];
   return typeof v === "function" ? v(...args) : v;
 }

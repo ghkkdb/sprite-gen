@@ -31,7 +31,7 @@ function renderState(state, replaceEl) {
   const head = document.createElement("div");
   head.className = "state-head";
   head.innerHTML =
-    `<span class="name">${escapeHtml(state.name)}</span>` +
+    `<span class="name">${escapeHtml(stateLabel(state.name))}</span>` +
     `<span class="meta">${state.requestFrames} ${t("frames")} · ${state.fps}fps · ${state.loop ? t("loop") : t("nonLoop")} · ${t("cellPx")} ${run.cell.width}x${run.cell.height}px</span>` +
     (state.action ? `<span class="action">${escapeHtml(state.action)}</span>` : "") +
     (state.extractOk ? "" : `<span class="state-warn">${t("extractFail")}</span>`) +

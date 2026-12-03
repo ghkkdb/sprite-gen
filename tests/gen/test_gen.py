@@ -91,7 +91,20 @@ def test_provider_binary_resolves_windows_style_path_shims(monkeypatch) -> None:
     monkeypatch.setattr(gen_base.shutil, "which", lambda name: f"C:/tools/{name}.CMD")
     assert gen_base.provider_binary("codex") == "C:/tools/codex.CMD"
     monkeypatch.setattr(gen_base.shutil, "which", lambda _name: None)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
     assert gen_base.provider_binary("codex") == "codex"
+
+
+def test_provider_binary_finds_windows_codex_desktop_off_path(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(gen_base.sys, "platform", "win32")
+    monkeypatch.setattr(gen_base.shutil, "which", lambda _name: None)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    codex = tmp_path / "OpenAI" / "Codex" / "bin" / "installed-version" / "codex.exe"
+    codex.parent.mkdir(parents=True)
+    codex.touch()
+
+    assert gen_base.provider_binary("codex") == str(codex)
+    assert gen_base.provider_binary("claude") == "claude"
 
 
 def test_json_report_writes_utf8_bytes_without_reconfiguring_stdout(monkeypatch) -> None:

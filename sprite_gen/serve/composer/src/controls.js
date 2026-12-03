@@ -23,6 +23,11 @@ function renderToolbar() {
   const status = document.getElementById("status"); // keep the live status node
   bar.innerHTML = "";
   bar.appendChild(status);
+  const studio = document.createElement("a");
+  studio.href = "/studio";
+  studio.className = "btn";
+  studio.textContent = { en: "Generate sprites", ko: "스프라이트 생성", "zh-CN": "生成动作" }[lang];
+  bar.appendChild(studio);
   for (const b of openActionButtons()) bar.appendChild(b);
   bar.appendChild(button({ label: t("langLabel"), variant: "ghost", onClick: toggleLang }));
 }
@@ -62,7 +67,7 @@ function renderControls() {
 }
 
 function toggleLang() {
-  lang = lang === "en" ? "ko" : "en";
+  lang = { en: "ko", ko: "zh-CN", "zh-CN": "en" }[lang] || "en";
   const url = new URL(location.href);
   url.searchParams.set("lang", lang);
   history.replaceState(null, "", url);
