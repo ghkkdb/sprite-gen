@@ -1,14 +1,16 @@
-# Curation — webview, standalone view, finished-sheet editing, `curation.json` — sprite-gen reference
+<a name="curation--webview-standalone-view-finished-sheet-editing-curationjson--sprite-gen-reference"></a>
+# 筛帧网页与成品编辑
 
-> Owns: The webview, standalone candidate view, finished-sheet editing and every `curation.json` field · Index: [docs/README.md](README.md)
+> 拥有：WebView、独立候选视图、完成表编辑和 每个 `curation.json` 字段 · 索引：[docs/README.md](README.md)
 
-> 큐레이션뷰의 실행과 데이터 계약. 생성 완료 후 열기 선택과 저장된 기본값은 [user-workflow](user-workflow.md)가 소유한다.
+> 执行管理视图和数据合同。 创建完成后，打开和存储的默认值归 [User-Workflow](user-workflow.md) 所有。
 
-## Standalone Curation View (이미지 후보 큐레이션 — 스프라이트 아님)
+<a name="standalone-curation-view-이미지-후보-큐레이션--스프라이트-아님"></a>
+## 独立候选图片视图
 
-"큐레이션(뷰) 해줘 / 이미지 후보 보여줘 / 나란히 비교 / 골라볼게" 로 진입했고 대상이 **애니메이션 프레임이
-아니라 임의 이미지 후보군**(아이콘 시안, 로고, 생성 초안)이면, 파이프라인 없이 이 단독 경로만 쓴다.
-에이전트 채팅 surface 는 이미지를 못 보여주는 경우가 많다 — 이 웹뷰가 그 표시 수단이다.
+“Curture（查看）/显示图片候选/并排比较/我会选择” **动画框架
+如果不是，任何随机图像候选组，**（图标青，徽标，创建草稿），只有这条路径在没有管道的情况下使用。
+代理聊天表面通常无法显示图像 - 此 WebView 是显示它的方式。
 
 ```bash
 export SPRITE_GEN_ROOT=/path/to/sprite-gen
@@ -27,44 +29,47 @@ PORT=$(lsof -nP -a -p $! -iTCP -sTCP:LISTEN | awk 'END{sub(".*:","",$9); print $
 curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/"   # 200 = positive proof, 그 후 URL 보고
 ```
 
-- **캐릭터/스프라이트 세트 표시 기본지침 = "실제 사용하는 컷"**. 줄(state)은 `base`, `anchor-idle-down`, `idle`, `walk` … 처럼 개념 단위로 만들고, 각 줄의
-  내용은 그 개념의 **실물**이다: base·방향 앵커처럼 실물이 1장이면 그 1장, 런타임 상태면 매니페스트가
-  실제 재생하는 프레임들을 재생 순서대로 **전부**. 임의 대표컷 발췌(예: `frame-0` 한 장만) 금지 —
-  게임이 행 전체를 돌리는데 한 장만 보여주면 검수 대상이 왜곡된다. 아틀라스 시트 통짜·raw
-  멀티프레임 row 이미지·비교용 합성 시트를 그대로 붓는 것도 금지 (셀 크기 폭발 + 선택 단위 흐림).
-- 선택 회수는 `"$STAGE/run/curation.json"` 의 `selected` 인덱스를 파일명으로 역매핑. 비어 있으면 다시 묻는다 — 추측 진행 금지.
-- 큐레이션을 열기로 선택했다면 이미지가 한 장이어도 이 뷰에서 확인할 수 있다. 필요한 편집 결과를 내보낸 뒤 이 작업이 시작한 서버를 종료하고 임시 `$STAGE`를 정리한다.
+- **캐릭터/스프라이트 设置显示基本指令 = “实际使用切割” **。 状态为 `base`、`anchor-idle-down`、`idle`、`walk` …它是以这样的概念单元制作的，并且每条线
+  内容是概念的 **生活**IDA：1 如果只有 1 个像方向锚这样的实物，如果是运行时，则 manifest 是
+  按实际再现的帧的播放顺序，** 全部 **。 禁止随机代表性切割摘录（例如，仅1个`frame-0`）
+  如果游戏旋转整个行，则仅显示一页将扭曲目标进行检查。 阿特拉斯表
+  也禁止倒入多帧行图像和比较复合片材（细胞大小爆炸+选择单位模糊）。
+- 选项的数量在 `"$STAGE/run/curation.json"` 的 `selected` 索引中反向映射到文件名。 如果它是空的，请再次询问 - 没有猜测进行。
+- 如果您选择打开策展，您可以在此视图中选中，即使只有一张图像。 导出必要的编辑结果后，关闭此操作开始的服务器，并组织临时 `$STAGE`。
 
-## Curation Webview
+<a name="curation-webview"></a>
+## 筛帧网页
 
-**캐릭터/스프라이트 검수의 정식 뷰 = run dir 를 직접 서빙하는 이 파이프라인 뷰다**.
-이 뷰의 네 표시 요소(베이스 참조 줄 · 생성 재료 ref 칩 · 픽셀 격자 · 원본 화질 토글)와 그것을
-채우는 `/api/run` payload 는 [`run-contract.md`](run-contract.md) §3 이 계약으로 소유한다 — 어떤
-에이전트가 뷰를 차려도 같은 경험이 나오도록 스크립트가 강제한다. 아래는 그 뷰의 상호작용(선택/재배열/
-변형)과 시나리오다.
+**캐릭터/스프라이트 检查视图 = 此管道查看器直接服务于运行 dir**。
+此视图中的四个显示元素（基础参考线、创建材料参考芯片、像素网格、原始图像质量切换）和它
+满 `/api/run` 有效载荷是 [`run-contract.md`](run-contract.md) §3 由本协议拥有 - 任何
+即使代理设置视图，脚本也会强制代理具有相同的体验。 下面是视图的交互（선택/재배열/
+转换）和场景。
 
 ```bash
 $SPRITE_GEN_ROOT/.venv/bin/sprite-gen curation \
   --run-dir <target>/assets/generated/sprites/<character-id>
 ```
 
-This launches a standalone local webview (no orchestrator dependency — usable from Claude Code Desktop, the Codex app, or any host with the skill installed). It shows every state's frames side by side so you can compare them in parallel. Two rows per state: a **sequence** row (the selected play order, saved to `curation.json.selected`, baked left-to-right by compose) and a **candidate pool** row below it (unselected frames, e.g. an extra generated take). A per-frame transform corrects an off angle/position. A live preview animates the selected frames at the state fps, with play/pause, frame stepping, and a 0.25×–4× speed control.
+这将启动独立的本地 WebView（无 Orchestrator 依赖项——可从 Claude Code Desktop、Codex 应用程序或任何已安装该技能的主机使用）。 它并排显示每个状态的框架，因此您可以并行比较它们。 每个状态有两行：**Sequence** 行（选定的播放顺序，保存到 `curation.json.selected`，从左到右按撰写）和一个 **Candidate Pool** 行在其下方（未选定的帧，例如额外生成的镜头）。 每帧变换校正 OFF angle/position。 实时预览通过 play/pause、帧步进和 0.25×–4× 速度控制在状态 FPS 处对所选帧进行动画处理。
 
-### Colourway (recolor) compare and pick
+<a name="colourway-recolor-compare-and-pick"></a>
+### 颜色（重新着色） 比较和挑选
 
-When the run has a bake under `variants/` (`recolor.report.json` present), the view
-adds a colourway section above the state rows (`curator/src/recolor.js`).
+当运行下有 `variants/`（`recolor.report.json` 时）下的烘焙时，视图
+在状态行（`curator/src/recolor.js`）上方添加一个颜色部分。
 
-Bake the colourways first with `sprite-gen recolor` — command, spec, and report
+首先使用 `sprite-gen recolor` 烘焙配色 — 命令、规范和报告
 schema: [`recolor.md`](recolor.md).
 
-The webview UI is bilingual (English / Korean). Pass `--lang en|ko` to match the user's language (it is also toggleable in the app); default is `en`. For isometric sets imported with `--pngs-dir`, a sibling `meta.json` tile/anchor adds a ground-grid overlay for aligning furniture with the shear handle.
+WebView UI 是双语（英语/韩语）。 通过 `--lang en|ko` 以匹配用户的语言（它在应用程序中也是可切换的）； 默认为 `en`。 对于使用 `--pngs-dir` 导入的等距集合，同级 `meta.json` tile/anchor 为将家具与剪切手柄对齐添加了地面网格覆盖层。
 
-A video-loop `cycle/` imported with `--pngs-dir` labels each card of a cell the held fill made `(made)` and of a cell still showing the picture before it `(held)` ([loop-repair](loop-repair.md#7-held-cells-a-picture-shown-again-and-a-cut-at-a-higher-rate)).
+A 视频循环 `cycle/` 导入 `--pngs-dir` 标签的每个卡片 保存的填充使 `(made)` 和一个单元格仍显示其前面的图片 `(held)` ([LOOP-REPAIR](loop-repair.md#7-held-cells-a-picture-shown-again-and-a-cut-at-a-higher-rate))。
 
-## Editing a finished sprite sheet (no `frames/` source)
+<a name="editing-a-finished-sprite-sheet-no-frames-source"></a>
+## 编辑完成的精灵表（无 `frames/` 源）
 
-When only the combined sheet survives (a deployed asset whose run dir is gone), rebuild a curator-ready run dir with the inverse step before curating:
+当只有合并的工作表存活时（已部署的资源，其运行目录已消失），重建 Curator 就绪的运行目录 在策展前的逆步骤：
 
 ```bash
 # default: auto-detect the grid by reading the atlas alpha
@@ -78,18 +83,19 @@ $SPRITE_GEN_ROOT/.venv/bin/python $SPRITE_GEN_ROOT/scripts/unpack_atlas_run.py \
 .venv/bin/python .../unpack_atlas_run.py --atlas <sheet>.png --grid 8x9 --out-dir <run-dir>
 ```
 
-The chosen layout source is always reported (`manifest` / `grid-explicit` / `auto-detect`) and stored in `unpack-source.json` for a later writeback. Then point `sprite-gen curation` at the new run dir. Auto-detect is the no-instruction default; `--grid` and `--manifest` are position-faithful (they crop full cells), while auto-detect crops each blob's content bbox and centers it in the cell.
+始终报告所选布局源（`manifest`/`grid-explicit`/`auto-detect`）并存储在 `unpack-source.json` 用于以后的写回。 然后将 `sprite-gen curation` 指向新的运行目录。 自动检测是无指令默认值； `--grid` 和 `--manifest` 是定位忠实的（它们裁剪完整的单元格），而自动检测每个 Blob 的内容 bbox 并将其居中。
 
-## Multi-agent rules for the auto-launch
+<a name="multi-agent-rules-for-the-auto-launch"></a>
+## 自动启动多代理规则
 
-- The server picks a free port per launch (`--port 0` default) and serves exactly one run dir, so several agents curating different characters can each keep a webview open with no port or state conflicts.
-- One curator webview per run dir. Two webviews on the same run dir are last-write-wins on `curation.json`; if one is already serving that run dir, reuse its URL instead of launching another.
-- Pipeline writes are guarded by a run-dir lock (`.sprite-gen.lock`): extract/compose/export/unpack fail loudly when another sprite-gen process is writing the same run dir. Treat that error as "wait or pick another run dir", not as a retry-until-success loop.
-- In a headless/remote session add `--no-open` and give the user the URL; on the user's own machine the default auto-opens their browser.
+- 服务器每次启动都会选择一个自由端口（`--port 0` 默认）并提供一个运行目录，因此管理不同字符的几个代理可以使 WebView 保持打开状态，没有端口或状态冲突。
+- 每运行一个curator webview。 同一运行目录上的两个 WebView 是 `curation.json` 上的最后写入胜利； 如果已经在运行该运行目录，请重复使用其 URL 而不是启动另一个。
+- 管道写入由 run-dir 锁保护 (`.sprite-gen.lock`)：当另一个 sprite-gen 进程写入相同的运行目录时，extract/compose/export/unpack 大声失败。 将该错误视为“等待或选择另一个运行目录”，而不是重试成功循环。
+- 在一个headless/remote会话中添加`--no-open`并给用户URL； 在用户自己的机器上，默认自动打开他们的浏览器。
 
-## Curation Sidecar (`curation.json`)
+## 筛帧配置文件（`curation.json`）
 
-`curation.json` is an optional, non-destructive sidecar written by the curation webview (`sprite_gen/serve/serve_curation.py`) and consumed by `compose_sprite_atlas.py` and `compose_selected_cycle.py`. It records a human selection plus a per-frame affine transform; the original frame PNGs are never modified.
+`curation.json` 是一个可选的、非破坏性的 Sidecar，由 Curation WebView 编写 (`sprite_gen/serve/serve_curation.py`) 并由 `compose_sprite_atlas.py` 和 `compose_selected_cycle.py` 消耗。 它记录了人的选择和每帧的仿射变换； 原始帧 PNG 永远不会被修改。
 
 ```json
 {
@@ -114,63 +120,65 @@ The chosen layout source is always reported (`manifest` / `grid-explicit` / `aut
 }
 ```
 
-- `run_revision` — top-level, **required**; stamped at write: the frame generation (request +
-  frames-manifest + each frame's name/size/mtime) this curation was made for. When it matches
-  the current run, the whole sidecar applies (fast path). The `POST /api/curation` autosave
-  echoes it as `runRevision` and the server rejects a mismatched write (`HTTP 409`). See
+- `run_revision` — 顶级，**Required**； 在写入：帧生成（请求 +
+  frames-manifest + 每帧的 name/size/mtime) 这个策展是为的。 当它与
+  匹配当前运行时，整个 sidecar 应用（快速路径）。 `POST /api/curation` 自动保存
+  将其作为 `runRevision` 回波，服务器拒绝不匹配的写入 (`HTTP 409`)。 请参阅
   [`run-contract.md`](run-contract.md) §4.
-- `states.<state>.revision` — 행 단위 세대 스탬프 (`curation.state_revision`): 그 행의 프레임
-  인덱스 공간을 만드는 **원료** 세그먼트(primary raw + 선언 순서의 take raw; raw 없는 임포트
-  행은 프레임 파일 내용) 다이제스트의 순서 리스트. frames/ 캐시의 mtime 과 엔진 리비전은
-  입력이 아니다.
-- `clones` — 프레임 복제 인스턴스 맵 `{복제 인덱스: 원본 프레임 인덱스}` (웹뷰 카드의 ⧉
-  버튼). 복제 인덱스는 물리 범위(0..N-1) 밖의 정수이고 `selected`/`order`/`transforms`/
-  `pixels` 에 자기 인덱스로 참여하는 정식 인스턴스다 — 자기만의 변형/픽셀편집/순서를 갖고,
-  compose/export/GIF 는 파일만 원본 프레임(`source_frame_index`)에서 읽는다. `frames/` 는
-  파생 캐시이므로 복제 파일을 만들지 않는다(복제 의도는 사이드카 소유). 웹뷰에서 복제
-  카드의 보관 버튼은 보관함이 아니라 인스턴스 삭제다.
-- `pixel_unfake` — **두 층위**. top-level = 런 전체 기본값(웹뷰 우측 상단 "전체 토글" — 모든 줄을 한번에 설정; 줄별 값이 섞이면 웹뷰는 이 필드를 생략한다). `states.<state>.pixel_unfake` = 줄별 override(각 줄 헤더의 토글). 해석 순서는 `curation.frame_variant(curation, state)` 가 SSoT: 줄별 값 > top-level > 기본 `true`. `false` 인 줄은 compose/export/GIF 가 적용 전 쌍둥이(`frame-N.plain.png`)를 굽고, 없거나 `true` 인 줄은 canonical `frame-N.png`. plain 쌍둥이가 없는 런에서는 **굽기에** 무의미(플래그와 무관하게 canonical 을 굽는다). manifest 는 줄별 `animation.rows.<state>.frame_variant` 와 top-level 요약(`pixel`/`plain`/`mixed`)을 기록한다. 상세는 [`pixel-unfake.md`](pixel-unfake.md).
-- `anchors` — 방향 앵커 **프레임 지정** `{<direction>: {state, index}}`. 그
-  방향의 다른 행을 생성할 때 identity 로 붙는 인스턴스 하나다 — 카드의 앵커(핀) 버튼(또는
-  `sprite-gen anchor --pick <state>#<index>`)이 쓰고, 지정이 없는 방향은 **앵커 행
-  (`<dir>_<anchor_suffix>`)의 시퀀스 첫 인스턴스**가 앵커다(index 0 이 아니다 — 삭제/재정렬을
-  존중한다). 같은 방향이면 다른 행의 프레임도, 시퀀스에 없는 후보 풀 프레임도 지정할 수 있다.
-  각 지정은 **핀한 행의 `state_revision`** 을 함께 들고(쓰기 시 스탬프, 이월 시 재스탬프
-  금지) 그 행이 리롤·재추출되면 게이트가 `stale` 표식을 붙인다 — 같은 인덱스가 다른 그림이
-  되므로 조용히 따라가지 않고, 지정을 지워 기본값으로 되돌리지도 않는다. 그 상태의 생성은
-  `pick-stale-generation` 으로 fail-loud 하고 뷰가 이유를 띄운다(재지정 한 번으로 풀린다).
-  전 행이 드롭돼도 지정은 남는다 — 남아 있어야 오류를 낼 수 있다.
-  해석·베이크 SSoT 는 `sprite_gen/curate/anchor.py`.
-- `recolor` — optional adopted colourway `{ "picked": "<variant-name>" }`. Written by the
-  curation view's colourway Adopt button after `sprite-gen recolor` has baked sheets into
-  `<run-dir>/variants/`. Reader: `curation.recolor_pick()`. Full bake + view contract:
+- `states.<state>.revision` - 逐页印章 (`curation.state_revision`)：该行的帧
+  ** 原料 ** 段（主要原料+申报单取生；进口无原料；进口无原料）
+  行是帧文件的顺序列表。 框架/缓存的mtime和引擎版本
+  它不是输入。
+- `clones` — 帧复制实例映射 `{복제 인덱스: 원본 프레임 인덱스}` （⧉在网络视图卡上
+  按钮）。 复制索引是物理范围（0..n-1）和 `selected`/`order`/`transforms`/ 之外的整数
+  这是一个有自己的索引参与`pixels`的官方实例 - 拥有自己的변형/픽셀편집/순서를，
+  compose/export/GIF 只读取原始帧中的文件 (`source_frame_index`)。 `frames/` 是
+  因为它是一个派生缓存，所以它不创建复制文件（复制归 Sidecar 所有）。 从 WebView 复制
+  卡片的存档按钮是一个实例删除，而不是一个存储盒。
+- `pixel_unfake` — **在两个层次上**。 top-level = full default （切换 WebView 右上角的所有行 - 一次设置所有行；如果值混合，则 Web 视图将省略此字段）。 `states.<state>.pixel_unfake` = 按行覆盖（在每行标题上切换）。 解释顺序是 `curation.frame_variant(curation, state)` ASOT：按行值 > 顶级 > 基本值 `true`. `false` 这条线是 compose/export/GIF 申请前双胞胎`frame-N.plain.png`) 烘烤、缺席或 `true` 这条线是规范的 `frame-N.png`。 在没有普通双胞胎的跑步中 **烘烤** 毫无意义（没有旗帜的燃烧规范）。 清单是逐行的 `animation.rows.<state>.frame_variant` 和顶级总结（`pixel`/`plain`/`mixed`) 被记录。 细节 [`pixel-unfake.md`](pixel-unfake.md).
+- `anchors` — 方向锚 ** 帧名称 ** `{<direction>: {state, index}}`。 那
+  当在方向上创建另一行时，它是一个附加到身份的实例——锚（pin）按钮（或
+  `sprite-gen anchor --pick <state>#<index>`) 写入，没有指定的方向是** anchor row。
+  (`<dir>_<anchor_suffix>`) ** 的第一个实例是一个锚点（不是索引 0 - 삭제/재정렬을）
+  尊重）。 在同一方向上，您可以为不在序列中的候选指定不同行的帧或全帧。
+  每个名称都是 **固定行 `state_revision`** 保持在一起（书写时的印章，结转时重新盖章）
+  禁止）如果行重新滚动或重新提取，则门放置 `stale` 标记 - 相同的索引具有不同的图片。
+  所以，它不安静地跟随，并且名称被删除而不返回到默认值。 该状态的创建是
+  使用 `pick-stale-generation` 进行故障声响，并显示视图（重新指定一次）。
+  即使上一行被删除，指定仍然存在 - 只有在离开时才能出现错误。
+  解释/烘焙 SSOT 是 `sprite_gen/curate/anchor.py`。
+- `recolor` — 可选采用的配色 `{ "picked": "<variant-name>" }`。 由
+  策展视图的配色采用按钮 `sprite-gen recolor` 将表单烘烤到
+  `<run-dir>/variants/` 后。 读者：`curation.recolor_pick()`。 全烘烤 + 查看契约：
   [`recolor.md`](recolor.md).
-- `selected` — 0-based frame indices in play order. Absent/empty → all extracted frames in order.
-- `order` — optional, webview-owned: the full display order (sequence row then candidate-pool row) so reopening the curator restores the exact arrangement of both rows. `compose` / `state_plan` ignore it and key off `selected`.
-- `transforms` — keyed by 0-based frame index. `rotate` degrees (counter-clockwise positive, PIL convention), `scale` multiplier about center, `dx`/`dy` pixel offsets in the cell (+x right, +y down), `shx`/`shy` shear, `flipX` (0|1) horizontal mirror. Absent → identity.
-- A state missing from the sidecar uses the all-frames identity default.
-- The transform is applied at compose time inside the request-sized cell, so atlas geometry never changes. `manifest.json.animation.rows.<state>.frames` reflects the curated frame count, and `manifest.json.curation_applied` records whether a sidecar was used.
+- `selected` — 基于 0 的帧索引。 Absent/empty → 按顺序提取的所有帧。
+- `order` — 可选的，WebView 拥有：完整的显示顺序（序列行然后是候选池行），因此重新打开 Curator 恢复了两行的确切排列。 `compose` / `state_plan` 忽略它并键关闭`selected`。
+- `transforms` — 以基于 0 的帧索引为关键。 `rotate` 度（逆时针正面，PIL 约定），`scale` 乘数 中心，`dx`/`dy` 像素中的像素偏移（+x 右，+y 向下），`shx`/`shy` 剪切，`flipX` (0|1) 水平镜。 缺席 → 身份。
+- sidecar 缺少的状态使用全帧标识默认值。
+- 变换在请求大小的单元格内的撰写时间应用，因此阿特拉斯几何图形永远不会改变。 `manifest.json.animation.rows.<state>.frames` 反映了策划的帧数，`manifest.json.curation_applied` 记录是否使用了 Sidecar。
 
-`curation.py` owns this schema and the transform math so the server and the compose scripts cannot drift. If a folder exists from a previous run, create a timestamped sibling unless the user explicitly says to replace it.
+`curation.py` 拥有此模式和变换数学，因此服务器和撰写脚本不会漂移。 如果从上次运行中存在文件夹，请创建一个时间戳的同级，除非用户明确表示要替换它。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [`user-workflow.md`](user-workflow.md) - request choices, optional curation and saved defaults
-- [`atlas-workflow.md`](atlas-workflow.md) - row execution and delivery
-- [`architecture.md`](architecture.md) — 큐레이션 사이드카가 파이프라인에서 소비되는 위치
-- [`recolor.md`](recolor.md) — palette-swap bake CLI, report schema, colourway adopt
-- [`locomotion-curation.md`](locomotion-curation.md) — 수동 selected-cycle, 클린 GIF export
-- [`pixel-unfake.md`](pixel-unfake.md) — 전/후 쌍둥이 토글과 `pixel_unfake` 굽기 결정
+- [`user-workflow.md`](user-workflow.md) - 请求选择、可选管理和保存的默认值
+- [`atlas-workflow.md`](atlas-workflow.md) - 行执行和交付
+- [`architecture.md`](architecture.md) - 管线中消耗的 curation sidecar
+- [`recolor.md`](recolor.md) — 调色板-交换烘烤 CLI、报表模式、色调采用
+- [`locomotion-curation.md`](locomotion-curation.md) — 手动选择循环，清洁 GIF 导出
+- [`pixel-unfake.md`](pixel-unfake.md) - 전/후 双切换 `pixel_unfake` 燃烧晶体
 
 
-## Base editing (same component as frames)
+<a name="base-editing-same-component-as-frames"></a>
+## 基础编辑 帧)
 
-The base reference row's edit button opens the **same zoom modal** used for frame
-editing. What differs is only the target:
+基本参考行的编辑按钮打开 **相同的缩放模式** 用于框架
+编辑。 不同的只是目标：
 
-- Edits/transforms accumulate client-side and bake into `base-source` only via the
-  explicit **save-to-base** button.
-  The original is backed up once as `.orig`. Nothing about the base ever enters
-  `curation.json` (the `__base__` virtual state is excluded from the payload).
-- Base edits affect FUTURE generation (anchors/rerolls) — already-extracted frames
-  derive from raw strips and do not change.
+- Edits/transforms 积累客户端并烘烤 `base-source` 仅通过
+  显式 **SAVE-TO-BASE** 按钮。
+  原件备份一次为`.orig`。 基地的任何内容都没有进入
+  `curation.json`（`__base__` 虚拟状态被排除在有效负载之外）。
+- 基础编辑影响下一代 (anchors/rerolls) — 已提取的帧
+  源自原始条带且不更改。

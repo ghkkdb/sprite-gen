@@ -1,0 +1,33 @@
+{
+  "maxAgentsLines": 120,
+  "maxRuleLines": 80,
+  "excludePaths": [
+    ".git",
+    ".venv",
+    ".pytest_cache",
+    "dist",
+    "build",
+    "builds",
+    "target",
+    ".tools",
+    "logs",
+    "outputs",
+    ".sprite-gen-config",
+    ".agents/vendor"
+  ],
+  "forbiddenLinkPrefixes": [
+    "logs/",
+    ".tools/",
+    "tmp/"
+  ],
+  "versionFiles": [
+    {
+      "path": "pyproject.toml",
+      "regex": "^version\\s*=\\s*\"([^\"]+)\""
+    },
+    {
+      "path": "SKILL.md",
+      "regex": "^version:\\s*([0-9][^\\s]*)"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
-# Subject profiles - character vs effect
+<a name="subject-profiles---character-vs-effect"></a>
+# 主题配置文件 - 字符与效果
 
-> Owns: `character` vs `effect` subjects and the sparse-frame floor they set · Index: [docs/README.md](README.md)
+> 拥有：`character` vs `effect` 主题和他们设置的稀疏帧底 · 索引： [docs/README.md](README.md)
 
-The sparse-frame floor (`--min-used-pixels`) catches empty frames and extraction debris. The right floor depends on what a run draws and on its cell geometry. A character normally fills more of its cell than a spell spark, while users may choose any resolution, so neither profile owns one absolute pixel constant.
+稀疏帧楼层 (`--min-used-pixels`) 捕获空帧和 提取碎片。 正确的楼层取决于运行所绘制的内容以及其单元格的几何形状。 一个角色通常比拼写火花更填满它的单元格，而用户可以选择任何分辨率，因此两个配置文件都没有一个绝对像素常数。
 
 ```jsonc
 // sprite-request.json
@@ -20,9 +21,9 @@ character floor = equivalent_side
 effect floor    = ceil(equivalent_side / 2)
 ```
 
-The geometric mean gives rectangular cells one equivalent side without making either axis canonical. Scaling both axes by `k` scales the floor by `k`, not `k^2`: this guard protects a minimum readable linear footprint instead of imposing one coverage percentage at every resolution. Safe margins are excluded because integer margin rounding could make the floor decrease when a cell grows.
+几何平均值为矩形单元提供了一个等效的一侧，而不会使任一轴规范。 按 `k` 缩放两个轴可按 `k` 缩放地板，而不是 `k^2`：此防护装置可保护最小的可读线性占用空间，而不是在每个分辨率下施加一个覆盖百分比。 不包括安全边距，因为整数边距四舍五入可能会使单元格生长时地板减少。
 
-| cell | character | effect |
+| 小区 | 字符 | 效果 |
 |---|---:|---:|
 | 16x16 | 16 | 8 |
 | 32x32 | 32 | 16 |
@@ -31,23 +32,25 @@ The geometric mean gives rectangular cells one equivalent side without making ei
 | 256x256 | 256 | 128 |
 | 192x208 | 200 | 100 |
 
-An explicit `--min-used-pixels` always wins. Explicit values are stamped into `extract_args` so heal reproduces them exactly. Profile-derived values are not stamped because frames are a cache of raw input, request, and engine; changing `subject` must re-resolve the formula on heal.
+一个明确的 `--min-used-pixels` 总是获胜。 显式值被标记到 `extract_args` 中，因此 HEAL 可以准确地再现它们。 轮廓派生的值没有被标记，因为帧是原始输入、请求和引擎的缓存； 更改 `subject` 必须重新解析 HEAL 上的公式。
 
-## Synthetic boundary battery
+<a name="synthetic-boundary-battery"></a>
+## 合成边界电池
 
-The repository verifies the profile with generated solid-shape strips rather than private production data.
+存储库验证使用生成的实体形状条带而不是私有生产数据的轮廓。
 
-| opaque px/frame at 64x64 | character | effect |
+| 不透明 px/frame AT 64x64 | 字符 | 效果 |
 |---|---|---|
-| 16 | fail | fail |
-| about 36 | fail | pass |
-| 64 and above | pass | pass |
+| 16 | 失败 | 失败 |
+| 约 36 | 故障 | PASS |
+| 64 及以上 | 通行 | 通行 |
 
-The same tests sweep every square cell size from 16 through 512, rectangular cells, monotonic growth on either axis, unknown subject rejection, explicit overrides, heal behavior, and compose behavior.
+相同的测试从 16 到每个方格大小 512，矩形细胞，任一轴上的单调生长，未知的主体排斥，明确的超越，治愈行为和构成行为。
 
-## End-to-end public gallery
+<a name="end-to-end-public-gallery"></a>
+## 端到端公共画廊
 
-These public examples were generated through `prepare --subject effect`, `gen`, `extract`, and `compose-atlas` without a floor override.
+这些公共示例是通过 `prepare --subject effect`、`gen`、`extract` 和 `compose-atlas` 无地板覆盖。
 
 <p align="center">
   <img src="assets/subject-effect-ember.gif" width="72" alt="ember burst" />
@@ -56,16 +59,17 @@ These public examples were generated through `prepare --subject effect`, `gen`, 
   <img src="assets/subject-effect-wisp.gif" width="72" alt="wisp flame" />
 </p>
 
-![subject-profile effect gallery](assets/subject-effects-gallery.png)
+![Subject-Profile效果图库](assets/subject-effects-gallery.png)
 
 ## Practices
 
-- Declare `subject` in the request. The request is the run's SSoT and travels with heal, curation, and later maintainers.
-- Read `frames-manifest.json` whenever extraction reports `ok: false`; it records each rejected frame and measured count.
-- Use `--min-used-pixels` only for a deliberate outlier below the derived profile floor.
-- Keep chroma-key hues far from wispy or translucent effect colors so unmixing does not erase the subject into the debris band.
-- Do not lower a global floor for every run. That would disable the debris guard for unrelated subjects.
+- 在请求中声明 `subject`。 该请求是运行的 ssot 并与 Heal、Curation 和后来的维护者一起传播。
+- 读 `frames-manifest.json` 每当提取报告 `ok: false`; 它记录每个被拒绝的帧和测量的计数。
+- 仅在派生配置文件下方的故意离群值中使用 `--min-used-pixels`。
+- 将色键的色调远离纤细或半透明的效果颜色，因此不混合不会将主体擦除到碎片带中。
+- 不会每次运行降低全球底线。 这将禁用无关对象的碎片保护。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [docs/README.md](README.md) — documentation index
+- [docs/README.md](README.md) — 文档索引

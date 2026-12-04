@@ -1,159 +1,164 @@
-# Loop automation and visual review
+<a name="loop-automation-and-visual-review"></a>
+# 循环自动化和视觉审阅
 
-Use the normal pipeline first. No model needs to choose every cut:
+首先使用普通管道。 没有模型需要选择每个切割：
 
 ```bash
 sprite-gen video-loop --frames-dir keyed/ --out-dir loop/ --state run --fps 24
 ```
 
-The caller must pass the **measured source fps**, not always 24. `video-set` obtains it
-from `video-frames`. `video-loop` defaults to `body` for walk/run and `none` otherwise;
-`video-set` defaults to `none`. The default clip
-request remains 3 seconds; it does not determine the playback speed.
+来电者必须通过 ** 测量源 FPS**，并非总是 24。 `video-set` 获得它
+来自 `video-frames`。 `video-loop` 默认为 `body` 对于 walk/run 和 `none`；
+`video-set` 默认为 `none`。 默认剪辑
+请求保持 3 秒； 它不决定播放速度。
 
-## What the script decides
+<a name="what-the-script-decides"></a>
+## 脚本决定
 
-- It measures repeat candidates from the keyed frames and the state's time window.
-- It scores the last displayed frame -> first frame against ordinary adjacent motion,
-  reducing repeated-pose stalls at a loop boundary.
-- Gaits below the duration floor may use a double period, as before. Above that floor,
-  similarly credible non-exact candidates at P and approximately 2P now retain 2P once
-  when it fits the window and passes the periodicity gate. Keeping two real repetitions
-  is preferable to discarding a potentially distinct phase. This may produce a two-cycle
-  loop of a genuine short gait; frames keep their original timing.
-- Nothing is cut shorter than the period found. A half or a third of it that repeats is
-  recorded as a suspect (`cycle.fundamental.suspects`); look at
-  whether the loop shows one stride or two, and tell `video-cycle-align` with `--cycles`
-  ([loop repair](loop-repair.md) section 4).
-- Near-exact short repeats, implausible longer repeats, and non-gait states are not
-  extended by that ambiguity policy. There is no character-specific frame count.
-- Alpha, frame counts and seam metrics are checked before the output is accepted.
+- 它从键控帧和状态的时间窗口测量重复候选。
+- 它对普通相邻运动的最后显示的帧->第一帧进行评分，
+  减少了循环边界处的重复姿势停顿。
+- 持续时间下限的步态可能会使用双倍周期，如前所述。 在该楼层之上，
+  在 P 和大约 2P 处同样可信的非精确候选者现在在
+  适合窗口并通过周期门时保留 2p。 保留两个实际重复
+  比丢弃潜在的不同阶段更可取。 这可能会产生一个真正的短步态的两循环
+  环； 帧保持其原始时间。
+- 没有什么比找到的周期短的。 重复的一半或三分之一是
+  记录为嫌疑人 (`cycle.fundamental.suspects`)； 看看
+  循环是否显示一步或两步，并告诉 `video-cycle-align` 以 `--cycles`
+  ([循环修复](loop-repair.md) 第 4 节）。
+- 近似精确的短重复、难以置信的较长重复和非步态状态不是由该歧义政策扩展的
+  。 没有特定于字符的帧数。 在接受输出之前，检查
+- alpha、帧数和接缝度量。
 
-A numeric pass establishes those facts. It does **not** establish correct foot contact,
-anatomical left/right alternation, a believable gait, or that the source was drawn well.
-`cycle.review_recommended = true` marks an ambiguous-harmonic choice; `false` means
-that this particular heuristic did not flag ambiguity, not that visual quality is certified.
-The direct CLI summary preserves that flag and the guard evidence. `video-set` also
-propagates them in its item report and marks the table row `OK (review gait)`.
+数字通行证确定这些事实。 它做**not**建立正确的足部接触，
+解剖学left/right交替，可信的步态，或源被绘制 嗯。
+`cycle.review_recommended = true` 标志着一种模棱两可的谐波选择； `false` 是指
+认为这种特殊的启发式并没有标记歧义，并不是说视觉质量是经过认证的。
+直接 CLI 摘要保留了该标志和保护性证据。 `video-set` 还将
+在其项目报告中传播并标记表行 `OK (review gait)`。
 
-### The body anchor and the seam gate
+<a name="the-body-anchor-and-the-seam-gate"></a>
+### 主体锚和接缝门
 
-`--anchor body` is `video-loop`'s default for `walk` and `run`. It measures the cut's
-last frame's head and torso offset against its first once (strip sidecar `wrap_dx_px`)
-and ramps frame k by that offset times k/L; the loop plays cells that are not the source
-frames. The seam gate (`--seam-max`, default 2.0: wrap against mean step) reads source
-frames (`seam_measurement: source-frames`) unless RIFE made a frame
-([loop repair](loop-repair.md) section 2) or anchor is `motion` or `motion-auto`
-(`rendered-cells`). Where source frames refuse, `wrap_dx_px` moved cells, no frame was
-made, and the cut is gated by its seam (neither pinned nor played once), the gate reads
-the cells that play again; a cell given way to the frame beside it is read as filmed
-(`seam_as_filmed`). The cut passes (`seam_measurement: rendered-cells`,
-`resampled_seam_ratio`) when wrap and largest step against mean step both meet the
-limit; otherwise source refusal stands. Passing cuts, `--seam-max 1000` included, are
-not read again, keeping identical bytes.
+`--anchor body` 是 `video-loop` 的默认 `walk` 和 `run`。 它测量切割的
+最后一帧的头部和躯干与其第一次 (strip sidecar `wrap_dx_px`)
+的偏移和斜坡框架的偏移时间 k/L； 循环播放不是源的单元
+帧。 SEAM 门（`--seam-max`，默认 2.0：与平均步长换行）读取源
+帧（`seam_measurement: source-frames`），除非 RIFE 制作帧
+([循环修复](loop-repair.md) 第 2 节）或锚是 `motion` 或 `motion-auto`
+(`rendered-cells`)。 在源帧拒绝的地方，`wrap_dx_px`移动的单元格，没有制作
+的帧，并且切割由其接缝（既没有固定也没有播放过一次）选通，门读取
+的单元格 再玩； 将位于其旁边帧的单元读为拍摄的
+(`seam_as_filmed`)。 切割通过（`seam_measurement: rendered-cells`，
+`resampled_seam_ratio`）当包裹和最大步进的平均步长满足
+限制； 否则源拒绝支架。 包括 `--seam-max 1000` 的传递切割，是
+不再读取，保持相同的字节。
 
-Only where read again, `seam_after_anchor` records `source_seam_ratio`, `seam_ratio`,
-`largest_step_ratio`, and `largest_step_into` (pass or fail). It also records `read`,
-`drawings`, and `hold` for the cells read again, and its `largest_step_into` is the
-first frame of a drawing. The ramp closes the wrap
-of a cut whose frames at the wrap jump sideways and moves the jump a few frames into the
-loop; read at the wrap alone, every such cut of the test walk passed (one or two frames
-moved 2 to 10 px); a window of steps beside the wrap misses a jump one frame longer than
-the window; every step catches a jump of any length. A test walk sliding 0.1 px/frame
-(2.4 px over 24 frames) failed at 3.08 on source frames but passes on the cells that
-play at 1.33 (steps within 2.0). The slide widens the mean step, so a swapped-leg
-half-stride passes at 1.93 on the cells that play while the walk without the slide is
-refused at 2.19 on source frames; the reading does not promise to refuse every wrap that
-does not close. Repaired frames check the wrap alone, a walk whose ordinary steps are
-uneven can read a step over the limit on the cells that play and is refused as before,
-and `--anchor feet` reads source frames.
+仅在读取时，`seam_after_anchor` 记录`source_seam_ratio`、`seam_ratio`、
+`largest_step_ratio` 和 `largest_step_into`（通过或失败）。 它还记录了 `read`、
+`drawings` 和 `hold` 用于重新读取的单元，其 `largest_step_into` 是
+绘图的第一帧。 斜坡关闭包裹
+，其帧在包裹处跳跃，并将跳跃移动几帧进入
+环； 仅在包装上读取，测试行走的每一个这样的剪辑都通过了（一到两帧
+移动了 2 到 10 像素）； 包裹旁边的一个台阶窗口错过了比
+窗户； 每一步都捕捉到任何长度的跳跃。 滑动测试 0.1 px/frame
+(2.4 PX 超过 24 帧）失败 3.08 在源帧上，但传递的单元格
+在 1.33 处播放的单元格（2.0 中的步骤）。 幻灯片扩大了平均步长，因此在没有滑梯的行走时，交换的腿上的
+半步在 1.93 上通过
+拒绝 源帧上的 2.19； 读数不承诺拒绝
+没有关闭的每一次包装。 修理的框架单独检查包裹，普通台阶是
+uneven 可以读取超越对播放和拒绝的单元格的限制，
+和 `--anchor feet` 读取源帧。
 
-For any walk or run whose seam ratio gates the cut (neither pinned nor played once), the
-seam is read between the loop's drawings rather than frame by frame, using each drawing's
-first frame (`loop.seam_drawings`, built on `repair.flow_drawings`), the same reading the
-step gate uses. This applies in three places: the seam gate itself, both on
-source frames (`seam_measurement: source-frames`) and on rendered cells (`rendered-cells`:
-`--anchor motion` or `motion-auto`, a frame made by repair, or the body anchor rule); the
-body anchor's ramp rule on the cells that play, reading both the wrap and every step
-between the cells' drawings; and `--anchor motion-auto`'s candidate seam gate before a cut
-is taken (`loop.seam_on_cells` through `loop.wrap_on_cells`), which chooses among two-step
-cuts from foot crossings and judges overlapped wrap attempts. A loop showing fewer than
-three drawings is read on every frame (`seam_read.read: cells`), as the step gate skips
-such loops. A walk drawn a frame each (hold 1) has every frame a drawing, giving the same
-values, the same failure line, and the same loop files byte for byte. Reports record
-`seam_read` (`read`, `drawings`, `hold`) on every walk or run whose seam ratio gates the
-cut; `seam_after_anchor` gains the same three fields for cells read again, and its
-`largest_step_into` is the first frame of a drawing. Strip sidecar `strip.json` and the
-failure line of the seam gate do not change.
+对于任何缝隙比率门切割的行走或跑步（既没有固定也没有玩过），
+接缝在循环图纸之间而不是逐帧之间读取，使用每个图纸的
+第一帧（`loop.seam_drawings`，建立在`repair.flow_drawings`上），与
+步进门使用的读数相同。 这适用于三个地方：
+源帧 (`seam_measurement: source-frames`) 和渲染单元 (`rendered-cells`:
+) `--anchor motion` 或 `motion-auto`，修理的框架，或车身锚定规则）；
+车身锚定在播放的单元格上的斜坡规则，读取包裹和细胞图纸之间的每一步
+； 和 `--anchor motion-auto` 的候选接缝门在切割
+之前（`loop.seam_on_cells` 到 `loop.wrap_on_cells`），它在两步中进行选择
+脚交叉和评委的切割与包装尝试重叠。 显示少于的循环
+每帧读三幅图（`seam_read.read: cells`)，随着步进门跳过
+此类循环。 一个行程绘制的帧（保持 1）每个帧都有一个绘图，给出相同的
+值、相同的故障线和相同的循环文件字节字节。 报告记录
+`seam_read` (`read`, `drawings`, `hold`) 在接缝比率门的每个步行或跑道上
+切割； `seam_after_anchor` 为单元再次读取相同的三个字段，其
+`largest_step_into` 是绘图的第一帧。 条带侧车 `strip.json` 和
+接缝栅的失效线不变。
 
-On synthetic test frames of a 24-frame stride side walk standing in place, cut one stride
-from a drawing's first frame, the wrap reads 1.02 on twos and 0.95 on threes between drawings
-and passes, where frame-by-frame readings were 2.13 and 3.14 (refused before). When sliding
-0.3 px a frame and cut by hand with `--anchor body`, source frames still read 3.25 (twos)
-and 2.38 (threes) between drawings, but after the ramp moves the wrap back, the cells that
-play read wrap 1.02 and 0.98, and largest step 1.47 and 1.58 between drawings (passes, where
-frame-by-frame cell steps of 2.41 and 3.31 were refused). Under `--anchor motion-auto`, the
-side walk on twos cut at 0/24 reads 1.00 between drawings (2.10 frame by frame), and a second
-side walker on threes reads 0.75 (2.40 frame by frame). For a walker on threes with a big
-tail on its own beat, motion-auto's seam gate read tried two-step cuts at 3.81 to 4.07 frame
-by frame; between drawings the first tried reads 1.35, but it is out of phase by 4.3 frames,
-so the search's own cut stands. Jumps remain refused: a last drawing moved 10 px sideways
-reads 4.10 (twos) and 2.85 (threes) between drawings; on the sliding walk the ramp moves that
-jump into the loop, and the largest step between the cells' drawings is 5.52 and 2.45, so the
-refusal matches `--anchor none`. A ramp limitation also still refuses 3 of 24 cuts on threes
-sliding 0.2 to 0.3 px a frame: the ramp shifts cells by whole pixels, and where it moves the
-frames of one drawing apart, cells read as a drawing a frame, reading largest steps of 2.85
-to 2.99 on both the ramp rule and the step gate.
+24帧步幅侧边行走的合成测试框架上，从图纸的第一帧中剪下一步
+从绘图的第一帧中，包裹读取 1.02 两人和 0.95 在图纸之间的三张
+和 Pass 之间的三张，其中逐帧读数是 2.13 和 3.14（之前拒绝）。 滑动
+0.3 PX A帧并用`--anchor body`手动切割时，源帧仍读取3.25（两个）
+和2.38（三）图纸之间，但在斜坡移回后，
+播放的单元格读取包裹1.02和 0.98，以及最大的步骤 1.47 和 1.58 在图纸之间（通行证，其中
+2.41 和3.31 的逐帧小区步长被拒绝）。 在 `--anchor motion-auto` 下，
+在 0/24 处的两侧行走，在图纸之间读取 1.00（2.10 帧），以及 第二个
+侧行者三分之一读取 0.75（2.40 逐帧）。 对于具有大
+尾部的三分球的步行者，Motion-Auto的接缝门读取在3.81到4.07帧上尝试了两步切割
+逐帧； 在图纸之间第一次尝试读取 1.35，但它被 4.3 帧分相，
+所以搜索自己的切割支架。 跳跃仍然被拒绝：最后一张图纸侧向移动了 10 像素
+读取图纸之间的 4.10（两个）和 2.85（三）； 在滑行行走中，
+跳入循环中的坡道移动，单元图之间的最大步骤是 5.52 和 2.45，因此
+拒绝匹配 `--anchor none`。 斜坡限制还拒绝了 24 个切割中的 3 个
+滑动 0.2 到 0.3 PX A 帧：斜坡按整个像素移动单元格，并移动到何处
+帧分开，单元读为一帧，读取 2.85
+到 2.99 在斜坡规则和步进门上的最大步长。
 
-Known limits (measured on the synthetic walk standing in place, cut from frame 0):
-- Between drawings, a wrap a few drawings off the stride reads as an ordinary step,
-  because one drawing step covers two or three frames of motion.
-- Cut length: drawn a frame each, cuts of 16 to 22, 28, and 30 frames of the 24-frame
-  stride are refused (2.38 to 4.07; 23 and 26 pass). On twos, cuts of 16 to 28 frames pass
-  (1.02 to 1.67) and 30 is refused (2.06). On threes, cuts of 16 to 30 frames all pass
+已知的限制（在合成行走时测量，从框架 0 切割）：
+- 图纸之间，将几幅图纸从步幅上包裹起来，读作普通步骤，
+  因为一幅绘图步骤涵盖了两到三帧的运动。
+- 切割长度：每画一帧，24 帧
+  步幅 16 至 22、28 和 30 帧 （2.38 到 4.07；23 和 26 次通过）。 在二次上，16 到 28 帧的切割通过
+  （1.02 到 1.67）和 30 被拒绝（2.06）。 在三张上，16 到 30 帧的切割都通过了
   (0.95 to 1.48).
-- Last drawing moved sideways: drawn a frame each, a last frame moved 2 px is refused
-  (3.05). On twos, a last drawing moved 2 px passes (1.66) and 3 px is refused (2.03). On
-  threes, it passes up to 4 px (1.73) and is refused from 6 px (2.14).
-- Sliding 0.2 px a frame with `--anchor body`, the ramp passes cuts of 16 to 28 frames on
-  twos (30 refused) and 16 to 30 on threes, a last drawing moved 2 px on twos (3 px refused)
-  and up to 6 px on threes (8 px refused).
-- The step gate, which already read between drawings before this change, passes the same
-  cuts (largest step 1.26 to 1.86); the frame-by-frame seam gate refused every such held
-  cut, closing ones included.
-- Synthetic motion has a fixed amplitude, so a cut off the stride stays within it; these
-  numbers do not translate directly into how visible such a cut is on a drawn walk.
-- The seam value is a mean over the whole frame, so the body and legs weigh most; on the
-  synthetic walk, the seam value between drawings alone does not see a small part (here
-  the arm) jumping at the wrap of a cut that skips a third of the cycle: on twos, the
-  16-frame cut has the arm cross its whole swing in one drawing at the wrap (a step moves
-  a sixth) at seam 1.26, the 20-frame cut crossing half; on threes, the 22-frame cut has the
-  stride drawings with the last shown one frame instead of three, a beat slip it cannot see.
+- 上次绘制的横向：每个画一个帧，最后一个帧移动了 2 px 被拒绝
+  （3.05）。 在两个上，最后一张绘图移动了 2 个 PX 传球 (1.66)，并且拒绝了 3 个 PX (2.03)。 在
+  三种上，它最多通过 4 个像素 (1.73) 并被拒绝 6 个像素 (2.14)。
+- 滑动 0.2 PX 带 `--anchor body` 的 A 帧，在
+  上通过 16 到 28 帧的斜坡通过 16 比 30 三分，最后一张平局在两对（3 px 拒绝）
+  和高达 6 像素的三分球（8 像素拒绝）上移动 2 像素。
+- 在此更改之前已经读取的图纸之间的阶梯门，传递相同的
+  切割（最大步骤 1.26 到 1.86）； 逐帧接缝门拒绝了所有这样的持有
+  切割，包括关闭的。
+- 合成运动有一个固定的振幅，因此切断的步幅停留在其中； 这些
+  数字并不能直接转化为这种切割在绘制的步行道上的可见程度。
+- 接缝值是整个框架的平均值，所以身体和腿部的重量最重； 在
+  合成行走中，图纸之间的接缝值没有看到一小部分（这里是
+  手臂）在跳过三分之一周期的切口处跳跃：单
+  16 框架切割使手臂在 20 帧切割交叉处在 20 帧切割交叉处的一次性拉动（一步移动
+  第六个）在接缝处 1.26, 20 帧切割交叉半； 三是，22帧的切割具有
+  步幅图，最后显示的是一帧而不是三帧，这是一个它看不到的节拍。
 
-## Material for a vision-capable reviewer
+<a name="material-for-a-vision-capable-reviewer"></a>
+## 材料 对于有视力的审阅者
 
-Provide the original clip, the generated loop played at source speed for at least three
-repeats, the JSON report, and an ordered contact sheet with original frame indices. For
-an ambiguous harmonic include both P and 2P candidates using the same size and fps.
-A single still cannot establish a gait cycle. If the model cannot consume video, provide
-ordered frames spanning at least two candidate cycles, including several frames on both
-sides of the wrap. Do not ask it to judge motion from an unordered image collage.
+提供原始剪辑、以源速度播放的至少三个
+重复播放的循环播放、JSON 报告和带原始框架的有序联系表 指数。 对于
+，模糊谐波包括使用相同大小和 fps 的 p 和 2p 候选。
+单一的仍然无法建立步态周期。 如果模型无法使用视频，请提供
+至少两个候选周期的有序帧，包括两个帧
+包裹的侧面。 不要要求它从无序图像拼贴中判断运动。
 
-A human or a vision-capable model should check:
+一个人或有能力的模型应该检查：
 
-1. Do the limbs alternate, or does one phase restart before its counterpart appears?
-2. At the wrap, does motion stall, snap, or reverse compared with nearby frames?
-3. Does the torso translate across the canvas, or are only the limbs/clothing moving?
-4. Are deformation or contact errors already present in the source clip?
+1. 四肢是交替的，还是在其对应出现之前重新开始一阶段？
+2. 在包装上，与附近的帧相比，Motion 是否会停滞、卡扣或反转？
+3. 躯干是否在画布上平移，或者只有 limbs/clothing 移动？
+4. 源剪辑中是否已存在变形或接触错误？
 
-Return the evidence frame indices, chosen mode/start/length, anchor, reason and any
-uncertainty. Keep that decision separate from the unmodified automatic report. A model
-without the required visual input must not claim it reviewed the gait. Ambiguous or
-contradictory visual evidence should remain unresolved rather than inventing a precise cut.
+返回证据框架索引，选择 mode/start/length、锚点、原因和任何
+不确定性。 将该决定与未经修改的自动报告分开。 一个模型
+没有所需的视觉输入不得声称它审查了步态。 模棱两可或
+相互矛盾的视觉证据应该保持不解决，而不是发明一个精确的切割。
 
-## Automatic XY correction and local cycle selection
+<a name="automatic-xy-correction-and-local-cycle-selection"></a>
+## 自动 XY 校正和本地循环选择
 
-For a fully automatic walk/run candidate, opt into `motion-auto`:
+对于全自动 walk/run 候选者，请选择加入 `motion-auto`：
 
 ```bash
 sprite-gen video-frames --clip clip.mp4 --out-dir frames/ --key auto \
@@ -162,160 +167,163 @@ sprite-gen video-loop --frames-dir frames/keyed/ --out-dir loop/ \
   --state walk --fps <measured-source-fps> --anchor motion-auto
 ```
 
-`video-set` takes the same path by default: each walk or run item whose loop is
-searched is cut with `motion-auto` and its view, every other item with `none`,
-and `--anchor none` cuts every item as before. Given explicitly,
-`--anchor motion-auto` is used for every item, and other states and fixed/manual
-cuts are rejected before generation. The defaults above remain unchanged. This
-mode accepts no supplied regions or frame indices.
+`video-set` 默认采用相同的路径：每个循环或运行的项目
+搜索的是用 `motion-auto` 和它的视图剪切的，所有其他项目都带有 `none`，
+和 `--anchor none` 像以前一样削减每一项。 明确给出，
+`--anchor motion-auto` 用于每个项目和其他状态和 fixed/manual
+切割在生成之前被拒绝。 上面的默认值保持不变。 本
+模式不接受提供的区域或帧索引。
 
-The script searches a grid in the upper part of the foreground for two separated,
-textured regions. It ranks their normalized cross-correlation across time and
-requires both to track throughout the sequence. These are stable image regions,
-not semantic detections of a face, torso, species or limb. Untrackable patches are
-counted as rejected candidates; absence of a usable pair is an explicit failure. Where the pair is
-absent from the whole clip, the clip is read once more after the fewest frames it opens on, fewer than
-the window's shortest cut, with which a pair tracks through the rest (`auto_motion.analyse_after_opening`):
-a clip filmed from a still opens on that still and on the standing pose the body sets off from, where the
-regions of the walk may be out of reach. Those frames are left out of the search as a lead-in is
-([video-pipeline.md](video-pipeline.md) section 4), the report says so in `untracked_opening` and a
-warning line, and where no such opening leaves a pair tracked the clip is refused as before.
-The correlation at every offset of a search window comes out of FFTs: per channel,
-the masked patch sum, its squared sum and its product with the centered reference are
-window correlations, so the masked patch is never copied out once per offset. The
-costs agree with that direct form to about 1e-6. On three 3 s walk clips at 544 px the
-region search took 1.0 to 1.4 s of CPU instead of 22.6 to 37.4 s, and full loops cut from
-the same frames gave the same cycle and byte-identical strips.
+该脚本在前台上部的网格中搜索两个分开的网格，
+纹理区域。 它在时间和
+两者都需要在整个序列中进行跟踪。 这些是稳定的图像区域，
+不是面部、躯干、物种或肢体的语义检测。 无法跟踪的补丁是
+算作被拒绝的候选人； 缺少可用对是显式失败。 一对在哪里
+在整个剪辑中缺少，在最少的帧打开后，会再次读取剪辑，少于
+窗口的最短切割，一对跟踪其余部分（`auto_motion.analyse_after_opening`）：
+一个从静止图像上拍摄的剪辑在那个静止的位置上打开，身体从那里开始，
+步行区域可能无法触及。 这些帧被排除在搜索之外，因为导入是
+([video-pipeline.md](video-pipeline.md) 第 4 节），报告中这样说 `untracked_opening` 和一个
+警告行，如果没有这样的开口留下一对跟踪剪辑，则像以前一样拒绝。
+搜索窗口每个偏移处的相关性来自 FFTS：每个通道，
+掩蔽补丁和，其平方和及其具有居中参考的乘积为
+窗口 相关性，因此每个偏移的屏蔽补丁永远不会被复制一次。
+的成本与约 1e-6 的直接形式一致。 在 544 px 的三个 3 s 步行夹上
+区域搜索将 1.0 转换为 CPU 的 1.4 S，而不是 22.6 37.4 S 和从
+切割的完整环路给出了相同的周期和字节相同的条带。
 
-FFT rounding is not the same on every machine (numpy's builds differ by about 1e-14), and
-a patch on a flat fill slides: several offsets match it alike. Costs within 1e-9 of the
-lowest (`auto_motion.MATCH_TIE`) are one match, and the offset nearest the centre the
-search was put on is taken; regions whose qualities tie on that grain are ranked by their
-box. Before this the rounding chose, and a synthetic walk was cut at another start on
-Linux than on macOS from the same pixels.
+FFT 舍入在每台机器上并不相同（numpy 的构建量相差 1e-14 左右），而
+平板填充幻灯片上的补丁：几个偏移量与它相似。
+最低（`auto_motion.MATCH_TIE`）的 1E-9 内的成本是一场匹配，并且进行了最接近
+搜索的中心的偏移量； 质量与该谷物相连的地区按其
+盒子。 在此之前，圆形选择了，并且在另一个开始时切割了一条合成行走
+Linux 比在 macOS 上来自相同的像素。
 
-For selection only, the measured horizontal trajectory is locally fitted and the
-vertical linear trend is removed (least-squares lines with exactly rounded sums,
-`sprite_gen.util.lsq`, not np.polyfit, whose LAPACK solve rounds differently between machines:
-the line moves the analysis frames by a fraction of a pixel, and its last bit can tip a bilinear
-sample). Local lag minima can then identify a repeat in
-a clip with changing drift or cadence. Selection requires repeat depth, active
-motion around both boundaries, and a supported doubled recurrence when a short
-step falls below the gait floor. Candidate ranking also penalizes drift that a
-single linear correction could not remove. Among scores within 15% of the best,
-the earliest repeat is used; exact cut quantization may differ by one frame from
-the lag minimum. When the top of the silhouette jumps into that cut's first frame —
-a staff or flag held above the head, swinging on its own beat — the candidates are measured
-and the cut is chosen again among those whose top was read and closes ([loop repair](loop-repair.md)
-section 3, "The seam pop"; `cycle.seam_pop`). A first choice whose top closes, or cannot be read, is kept and
-nothing more is measured. Once it pops, the held part is read below its top as well, on the side
-the top band sits on: a cut whose shaft closes under the hand is taken first, and where no cut one
-step long closes it, a window two steps long — one cycle — is (`cycle.steps`, `strip.json`
-`steps: 2`; [loop repair](loop-repair.md) section 3, "The held side"). Where the seam pop gate would
-refuse the cut so chosen, the next of the search's candidates in search order is read, and the first of
-up to four cuts the gate does not refuse is taken; if all four fail, the first choice stays and fails on
-the loop. See [loop repair](loop-repair.md) section 3, "The seam pop gate", recorded as
-`cycle.seam_pop_gate`. An explicit `--max-len` is
-never widened, nor cut back to half the clip: an explicit window is the window, on every path that
-sets a length (the count of steps and the one-shot failover below included), and a cut outside it
-fails ([loop repair](loop-repair.md) section 3, "The step screen"). Without one, only
-the gait fallback below looks past the state's window, and only after this search found nothing.
+仅用于选择，测量的水平轨迹是局部拟合的，并且
+删除了垂直线性趋势（具有精确圆形和的最小正方形线，
+`sprite_gen.util.lsq`，不是 np.polyfit，它的 lapack 解决不同机器之间的回合：
+该线以像素的一部分移动分析帧，其最后一位可以倾斜双线性
+样本）。 本地滞后最小值可以识别重复
+变化漂移或节奏的剪辑。 选择需要重复深度，主动
+围绕两个边界的运动，以及当短路时支持的双重循环
+步骤落在步态地板以下。 候选人排名还惩罚漂移
+单线性校正无法移除。 在最好的15%以内的分数中，
+使用最早的重复； 精确的切割量化可能与一帧不同
+滞后最小值。 当剪影的顶部跳入该剪裁的第一帧时 —
+头顶上举着的工作人员或旗帜，自行摆动——候选人被测量
+并在顶部被读取和关闭的人中再次选择切割（[LOOP REPAIRZ](loop-repair.md)
+第 3 节，“缝隙”； `cycle.seam_pop`）。 保持顶部关闭或无法读取的第一个选择被保留，
+不再测量。 一旦弹出，保持的部分在其顶部下方也被读取，在侧面
+的侧面：顶部带的切割位置：首先取出轴的轴，没有切割一个
+步长关闭它，一个 窗口两步长——一周期——是（`cycle.steps`，`strip.json`
+`steps: 2`；[LOOP 修复](loop-repair.md) 第3节，“保持侧”）。 如果接缝弹出门将
+拒绝如此选择的切口，则读取搜索顺序中的下一个搜索候选者，以及
+中的第一个切割 门没有拒绝； 如果所有四个都失败，则第一个选择在
+循环上保持和失败。 参见 [LOOP REPAIR](loop-repair.md) 第 3 节，“接缝弹出门”，记录为
+`cycle.seam_pop_gate`。 显式的`--max-len`是
+从未加宽，也没有缩减到剪辑的一半：一个明确的窗口是窗口，在
+设置长度的每个路径上（步数和一次拍摄） 包括下方的故障转移），并且
+之外的切割失败（[loop repair](loop-repair.md) 第 3 节，“步进屏幕”）。 没有一，只有
+下方的步态回退会超越该状态的窗口，并且只有在此搜索之后才发现没有找到。
 
-A walk whose two steps look alike — its legs drawn alike, from the side or a diagonal — can be found
-one step long (or, past a tail on its own beat, three), and the search has nothing to refuse it on:
-the step repeats. Where the clip shows its feet pass, the cut is counted on those crossings and is
-two steps long — any length the count allows, past the window for a slow walk — joined at the walk's
-own point (`cycle.step_count`; [loop repair](loop-repair.md) section 3, "The step count"). Where the far
-foot passes hidden behind the near one, or the clip's view is given (`--view`) and is not `side`, the
-crossings are asked whether they mark cycles instead of steps (`local_cycle.read_cycles`); where they do,
-one crossing interval is two steps and the cut is one cycle long. The search's cut stands where no cut of
-two steps closes in its place. Where the clip does not show its feet pass, the cut is screened the other
-way, over the whole clip (`cycle.step_screen`): where twice it
-repeats better than it, the report names it a suspect and nothing else changes. Look at the loop and
-count its steps (how often each foot lands); `video-loop --steps 1` cuts it again two of its lengths
-long, `--steps 2` keeps it and says so ([loop repair](loop-repair.md) section 3, "The step screen").
+两步相似的步行 - 双腿从侧面或对角线绘制 - 可以找到
+一步长（或者，自行超过尾巴，三步），搜索没有任何东西可以拒绝它 ON：
+步骤重复。 在夹子显示脚通过的地方，切割在这些交叉点上计数，并且是
+两步长 - 计数允许的任何长度，经过窗口进行慢慢行走 - 连接在步行的
+自己的点 （`cycle.step_count`；[LOOP REPAIRZ](loop-repair.md) 第 3 节，“步数”）。 其中远处
+脚经过隐藏在近一处，或给定夹子的视图（`--view`）而不是`side`，要求
+交叉点 它们是否标记循环而不是步骤（`local_cycle.read_cycles`）； 在他们这样做的地方，
+一交叉间隔是两步，切割时间长一周期。 Search 的切割站在
+两步在其位置关闭。 如果剪辑没有显示其脚通过，则将切割屏蔽另一个
+方式，在整个剪辑（`cycle.step_screen`）：在哪里两次
+重复的次数比它更好，报告将其命名为可疑和 没有其他变化。 查看循环和
+计算它的步数（每只脚着陆的频率）； `video-loop --steps 1` 再次将其切割成两个长度
+长，`--steps 2` 保持它并说（[loop repair](loop-repair.md) 第 3 节，“步骤屏幕”）。
 
-### The gait fallback: a slow walk, or a walk toward the camera
+<a name="the-gait-fallback-a-slow-walk-or-a-walk-toward-the-camera"></a>
+### 步态后备：慢步走，或者走向摄像机
 
-When the local search finds no cycle, `motion-auto` looks once more, for two things a
-front or back gait does that the first search cannot see past. (A clip that changes size by 1 % or more, read one cycle on, is held at its first frame's size before the first search ([video-pipeline.md](video-pipeline.md) section 4, `size_hold`), and its feet are held on the first frame's row where they climb or sink by 1 % of the height or more over the clip, so the fallback below seldom finds anything left to scale back unless `--size-hold off` was passed. The fallback still scales the size alone with the feet left where they were filmed. That is what `--size-hold off` leaves in place: with `off`, a clip the first search does not cut is still scaled back at 3 % or more. Both read the size one cycle on, so the two never disagree about a clip. A clip's lead-in, where the video model reframed a small subject, is left out of both searches ([video-pipeline.md](video-pipeline.md) section 4, "A lead-in").)
+当本地搜索没有循环时，`motion-auto` 再看一遍
+前置或后退步态，第一次搜索无法看到过去。 （将大小改变 1% 或更多的剪辑，读取一个周期，以其第一帧的大小在第一次搜索之前保持（[video-pipeline.md](video-pipeline.md) 部分） 4、`size_hold`），它的脚放在第一帧的行上，它们在夹子上爬升或下沉 1% 或更多，因此下方的回退很少能找到任何可以缩放的东西，除非 `--size-hold off`通过了，后备仍将大小与拍摄的脚单独缩放，这就是`--size-hold off`留下的位置：使用`off`，第一次搜索不切割的剪辑仍然存在 按 3% 或更高的比例缩小，两者都读取一个周期，所以两人对剪辑从不存在分歧 一个片段的导入，视频模型重新构图了一个小对象，被排除在两次搜索之外 （[video-pipeline.md](video-pipeline.md) 第 4 节“A 导入”）。）
 
-- **It walked toward the camera, or away from it.** Asked to walk in place, a front walk
-  sometimes comes closer, and the body grows through the clip, so the same pose never matches
-  itself in size. The change read one cycle on measures it (`gait_fallback.cycle_drift`, as for
-  the size hold; it was a straight line through the clip before, which a first pose settling into
-  the walk pulls flat over a body that does grow); at 3 % or
-  more over the clip (`SCALE_DRIFT_MIN`) every frame is scaled back to the first frame's
-  height about its fitted foot point, with its coverage and its colour mapped apart
-  (`transform_cell`, [video-pipeline.md](video-pipeline.md) "Cells") so the soft edge keeps its
-  colour and gets no lighter rim or key tint from the resample. The
-  search, the cells and the seam gate then all read the scaled-back frames. On the walk clips
-  we have kept, the median change is 0.5 % and nine in ten stay under 2.7 %.
-- **It walked slowly.** A calm walk in long clothing can take longer than half the clip per
-  cycle, the most the first search confirms (a 3 s clip at 24 fps: 36 frames). The second
-  search allows up to 60 % of the clip and at most 2 s (`LONG_CYCLE_FRACTION`,
-  `LONG_CYCLE_SECONDS`; 43 frames for that clip), so a cycle is still seen once whole and
-  repeating for the rest.
+- **it 走向摄像机，或者远离它。** 被要求行走，正面步行
+  有时会靠近，身体通过 剪辑，所以同一个姿势从不匹配
+  本身的大小。 变化读取一个周期（`gait_fallback.cycle_drift`，至于
+  尺寸保持；它是穿过夹子的直线，第一个姿势进入
+  确实成长的身体）； 在夹子上的 3% 或
+  (`SCALE_DRIFT_MIN`) 时，每帧都缩放到第一帧的
+  高度，使其围绕其拟合的脚点，其覆盖范围和颜色映射
+  （`transform_cell`，[video-pipeline.md](video-pipeline.md)“细胞”）因此软边保持其
+  颜色，重新采样没有更轻的边缘或关键色调。
+  搜索、单元和接缝门然后都读取了缩放帧。 在我们保持的步行夹
+  中，中值变化是 0.5 % 和 9 分之九的 2.7 % 下限。
+- **it 走得很慢。** 平静的行走在长的衣服上可能需要比
+  周期的剪辑的一半长的时间，首次搜索确认最多（A 3 s 以 24 fps 剪辑：36 帧）。 第二次
+  搜索最多允许 60% 的剪辑和最多 2 秒（`LONG_CYCLE_FRACTION`、
+  `LONG_CYCLE_SECONDS`； 该剪辑有 43 帧），因此仍然可以看到一个循环，而
+  则重复其余部分。
 
-Every other gate is the same, the seam limit included. A clip the first search cuts is cut
-exactly as before. The report records the first search's reason, the measured drift, whether
-it was undone and the window (`gait_fallback`); if the second search fails too, the error
-keeps its `no periodic cycle found` start and says what was tried. The failed report's `cycle`
-then names the windows the search measured and refused (`status: "refused"`, `window`,
-`refused_count`, and up to 12 `candidates`: `start`, `length`, `score`, `ratio`,
-`context_repeat_over_step`, `drift_line_residual_analysis_px`, `seam_pop`, and `refused`, why),
-best score first, those whose top could not be read (`seam_pop: null`, `seam_pop_skipped`) after
-those whose top closes, and those whose top jumps at the wrap last, so a caller that must deliver
-anyway (a forced `--cycle fixed`) cuts one the engine measured rather than the whole clip. The
-scaled-back frames are written to a new folder of the run's own in the out dir,
-`.gait-fallback-frames.<pid>-<random>`, and removed however the run ends. A
-`.gait-fallback-frames` folder already there is never touched.
+每隔一个门都一样，包括接缝限制。 一个剪辑 第一次搜索剪辑是和以前一样切割
+。 该报告记录了第一次搜索的原因，测量的漂移，是否撤消了
+和窗口（`gait_fallback`）； 如果第二次搜索也失败，则错误
+保持其 `no periodic cycle found` 启动并说明所尝试的内容。 失败报告的 `cycle`
+然后将搜索结果命名为搜索和拒绝的窗口（`status: "refused"`、`window`、
+`refused_count`，最多12个`candidates`：`start`，`length`，`score`， `ratio`、
+`context_repeat_over_step`、`drift_line_residual_analysis_px`、`seam_pop`、`refused`、
+最好的成绩首先，那些无法阅读的人（`seam_pop: null`, `seam_pop_skipped`) 之后
+那些顶部关闭的人，以及那些在最后一次跳跃的人，所以必须交付的来电者
+的呼叫者（强制 `--cycle fixed`）切割了发动机而不是整个夹子。
+缩放帧被写入运行的新文件夹
+`.gait-fallback-frames.<pid>-<random>` 中，并删除了运行结束。 一个
+`.gait-fallback-frames` 文件夹已经有从未接触过。
 
-Measured on six stored 3 s front walks that had failed with `no periodic cycle found`: four
-loop now. A long kimono, which hides the legs, walked a 38 to 39 frame cycle (one clip also
-grew 3.9 %, two grew 11 % and 16 %), and a front horse walk grew 6.4 % with a 42 frame cycle.
-Of the other two, one still shows no repeat and one finds a 38 frame candidate that the seam
-gate refuses (2.81).
+在使用 `no periodic cycle found` 的六个存储的 3 秒前行走道上测量：四个
+现在循环。 一个隐藏腿的长和服走了38到39帧周期（一个剪辑也是
+生长3.9 %，两个增长11%和16%） 6.4 % 带 42 帧周期。
+的另外两个，一个仍然显示没有重复，一个找到接缝
+门拒绝的 38 帧候选 (2.81)。
 
-The selected original frames receive the same integer XY correction described
-below, using regions discovered again in the selected interval. Analysis resampling
-never enters the emitted cycle. Reports include `automatic_motion_analysis`,
-`automatic_motion_regions`, local candidates, the duration guard and every final
-translation. The unchanged seam limit measures the actual rendered cells.
+所选的原始帧接收以下相同的整数 XY 校正
+使用所选间隔中再次发现的区域。 分析重采样
+从不进入发射周期。 报告包括 `automatic_motion_analysis`、
+`automatic_motion_regions`、本地候选、持续时间保护和每个最终的
+翻译。 不变的接缝限制测量实际渲染的单元格。
 
-Automatic results carry `review_recommended=true`: these measurements cannot
-establish limb identity or fix changing drawings. Validate unfamiliar body shapes
-and motions visually; no animal-wide quality claim follows from humanoid examples.
+自动结果携带 `review_recommended=true`：这些测量不能
+建立肢体身份或修复更改图纸。 验证不熟悉的身体形状
+和视觉运动； 没有动物范围的质量声明来自类人生物的例子。
 
-If the selected cycle's fine XY match reaches its bounded search edge,
-`motion-auto` discards that uncertain correction and submits the unchanged selected
-frames to the same rendered-cell seam gate. It emits them only if that gate and
-normal animation verification pass. Reports and the CLI summary explicitly say
-`applied: false`, retain the rejected match and record zero translations; this is
-an uncorrected output, not a successful registration. Failed period selection,
-unusable regions, coarse-search limits and other errors still fail. The explicit
-`motion` mode also keeps its strict registration contract.
+如果所选周期的精细 XY 匹配达到其有界搜索边，
+`motion-auto` 丢弃不确定校正并提交未更改的选定
+帧到相同的渲染单元接缝门。 仅当该门和
+正常动画验证通过时才发出它们。 报告和 CLI 摘要明确表示
+`applied: false`，保留被拒绝的匹配并记录零转换； 这是
+未校正的输出，未成功注册。 周期选择失败、
+不可用区域、粗搜索限制和其他错误仍然失败。 显式
+`motion` 模式也保持其严格的注册合同。
 
-## Explicit adjustments
+<a name="explicit-adjustments"></a>
+## 显式调整
 
-If the visible full cycle is clear but the automatic candidate is wrong, make the choice
-explicit and keep the report's `kind = fixed`:
+如果可见全周期清晰但自动候选错误，则使选择
+显式并保持报表的 `kind = fixed`：
 
 ```bash
 sprite-gen video-loop --frames-dir keyed/ --out-dir reviewed/ --state run \
   --fps 24 --cycle fixed --start <zero-based-index> --length <frame-count>
 ```
 
-Do not double a frame count unconditionally or duplicate existing frames. Choose a
-continuous interval in the original sequence. `--min-len/--max-len` can instead narrow
-an evidenced search interval while leaving the exact cut to the detector.
+不要无条件地将帧数加倍或重复现有帧。 在原始序列中选择
+连续间隔。 `--min-len/--max-len` 可以将
+缩小一个有证据的搜索间隔，同时将精确的切割留给检测器。
 
-### Explicit XY motion correction
+<a name="explicit-xy-motion-correction"></a>
+### 显式 XY 运动校正
 
-For a visually reviewed fixed cut, `--anchor motion` measures both XY placement and
-the average movement at the wrap. Supply two rectangles in the **first selected
-source frame**, head first and torso second, excluding swinging hair, limbs and
-accessories. Coordinates are original pixels, with exclusive right/bottom edges:
+对于视觉审查的固定切割，`--anchor motion` 测量 XY 位置和
+包裹处的平均运动。 在 ** 中提供两个矩形首先选择
+源 Frame**，头部和躯干第二个，不包括摆动的头发、四肢和
+配件。 坐标是原始像素，具有独有的 right/bottom 边缘：
 
 ```bash
 sprite-gen video-loop --frames-dir keyed/ --out-dir reviewed/ --state walk \
@@ -323,52 +331,47 @@ sprite-gen video-loop --frames-dir keyed/ --out-dir reviewed/ --state walk \
   --anchor-region 60,20,90,50 --anchor-region 50,50,100,100
 ```
 
-The rectangles are explicit inputs, not automatically detected regions. This mode
-requires at least six frames and is unavailable in `video-set`, where the cycle and
-its regions have not been reviewed. Existing automatic selection and default anchors
-are unchanged. A fixed cut remains `kind=fixed`; correction does not prove a gait cycle.
+矩形是显式输入，不是自动检测的区域。 此模式
+至少需要六帧，并且在 `video-set` 中不可用，其中循环和
+的区域尚未进行审查。 现有的自动选择和默认锚点
+不变。 固定切割仍然是 `kind=fixed`； 修正并不能证明步态周期。
 
-Masked normalized cross-correlation of premultiplied RGBA (head weight 0.7, torso
-0.3) matches the first/last three frames against the first. With measured last-frame
-translation `m`, mean boundary velocity `v` and length `L`, the correction endpoint
-is `round((m-v)*(L-1)/L)`. One integer XY ramp runs from zero to that endpoint;
-it does not pin each frame or remove the original bob. Empty/flat regions and
-search-boundary matches are errors, never a fallback to another anchor.
+屏蔽归一化的RGBA（头重0.7，Torso
+0.3）的互相关 first/last 三帧对抗第一。 带测量的最后一帧
+平移 `m`，平均边界速度 `v` 和长度 `L`，校正端点
+是 `round((m-v)*(L-1)/L)`。 一个整数 XY 斜坡从零运行到该端点；
+它不会固定每帧或取下原来的鲍勃。 Empty/flat 区域和
+搜索边界匹配是错误的，从不回退到另一个锚点。
 
-The fine search (`motion_anchor._register`, 29 × 57 shifts, both regions) reads a row
-of side-by-side shifts at once: their masked patches gathered together, a block of
-mask pixels at a time (`ROW_BLOCK`), then the operations one patch read alone takes,
-in the same order — its mean sums its pixels one after the other, its other two sums
-run over that patch alone — so each cost is the same value, and the match, the report
-and the frames the same bytes, as reading one patch at a time. `--anchor motion-auto`
-corrects every two-step cut its seam gate tries this way, so the search is most of a
-walk's cut on a CPU ([loop repair](loop-repair.md#the-step-count--two-steps-read-off-the-clips-crossings)).
+精细搜索由 `motion_anchor._register` 执行，在两个区域比较 29 × 57 个平移位置。程序按行读取相邻位置的掩码图块，每次处理 `ROW_BLOCK` 个像素，仍按原定顺序计算每个独立图块的均值与另外两个求和项。匹配代价、报告和帧字节与逐图块读取时一致。`--anchor motion-auto`
+修正每两步切断接缝门尝试这种方式，所以搜索是
+walk 在 CPU 上的大部分 （[LOOP 修复](loop-repair.md#the-step-count--two-steps-read-off-the-clips-crossings)）。
 
-Cycle PNGs preserve the supplied keyed pixels (no additional speck removal), with
-common transparent padding to avoid clipping. Strip scaling, GIF palette conversion
-and output frame-density settings still apply. The sidecar/report records regions,
-measurements, endpoint, every shift and padding. For this mode the unchanged seam
-limit gates the **rendered, resampled cells**, recorded as `seam_measurement=rendered-cells`;
-a cell the jump repair gave a filmed ghost way to the frame beside it is read there as filmed
-(`seam_as_filmed`, [loop repair](loop-repair.md) section 2).
-This tests the corrected output, not the drifting input. It cannot repair missing
-poses, changing colors, limb identity or an incorrectly chosen cycle.
+循环 PNG 保留提供的键控像素（无需额外的斑点去除），使用
+通用透明填充，以避免剪切。 条形缩放、GIF 调色板转换
+和输出帧密度设置仍然适用。 sidecar/report 记录区域、
+测量、端点、每次移位和填充。 对于这种模式，不变的接缝
+限制门将 **rendered、重新采样的单元**记录为`seam_measurement=rendered-cells`；
+跳跃修复给它旁边的框架提供了一个拍摄的幽灵方式
+(`seam_as_filmed`, [loop 修复](loop-repair.md) 第2节。
+这测试校正后的输出，而不是漂移输入。 它无法修复缺少的
+姿势、改变颜色、肢体身份或选择错误的周期。
 
-Use `--anchor feet` only when the source shows slow in-canvas translation. It removes a
-linear horizontal trend; it is not a universal stabilizer, does not pin each planted foot,
-and can alter an already stationary subject. Compare with `--anchor none` and
-`feet` on identical frames before selecting it. Normal body bounce, clothing motion and
-a model's changing anatomy are not position drift.
+仅当源显示缓慢的画布内翻译时才使用 `--anchor feet`。 它消除了
+线性水平趋势； 它不是通用稳定剂，不会固定每个种植的脚，
+可以改变已经静止的主体。 与 `--anchor none` 和
+`feet` 在选择之前在相同的帧上。 正常的身体弹跳、服装运动和
+模型的变化解剖结构不是位置漂移。
 
-Do not raise `--seam-max` merely to make a failed result pass. A source lacking a complete
-usable cycle may require a longer/new clip. Regeneration is a new generation request,
-not a hidden fallback inside loop extraction.
+不仅仅为了使结果通过而提高 `--seam-max`。 缺少完整的
+可用周期的源可能需要 longer/new 剪辑。 再生是一个新一代的请求，
+不是一个隐藏的回退内循环提取。
 
 ## Reproducibility
 
-Store the source identity, engine version, exact CLI arguments, selected report and
-whether a person/model overrode the automatic choice. Keep the same fps for comparisons.
-Render comparison videos from PNG strips or lossless frame outputs, not palette GIFs.
-A reviewed example is not evidence that all future inputs will automatically attain its
-quality. Consumers can route `review_recommended` to review while retaining the automatic
-result as an explicitly labelled candidate.
+存储源标识、引擎版本、精确 CLI 参数、选定的报告和
+是否 person/model 超越了自动选择。 保持相同的 FPS 进行比较。
+渲染来自 PNG 条带或无损帧输出的比较视频，而不是调色板 GIF。
+一个审查的例子并不能证明所有未来的输入将自动达到其
+质量。 消费者可以将 `review_recommended` 路由进行审核，同时将自动
+结果保留为明确标记的候选者。

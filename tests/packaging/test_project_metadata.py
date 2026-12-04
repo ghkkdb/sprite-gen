@@ -20,7 +20,7 @@ def _version_tuple(version: str) -> tuple[int, int]:
 
 
 def _ci_python_versions() -> list[str]:
-    """The Python the gates run on: the Linux lane's pin (no CI runs on push or pull request)."""
+    """Read the release lane's Python pin, which the regular CI also uses."""
     lane = (ROOT / "scripts" / "linux_lane.sh").read_text(encoding="utf-8")
 
     pinned = re.findall(r"^PINNED_PYTHON=(\d+\.\d+)$", lane, re.MULTILINE)
@@ -36,7 +36,7 @@ def test_ci_versions_are_supported_and_documented() -> None:
     assert all(_version_tuple(version) >= minimum_tuple for version in versions)
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert len(versions) == 1, "CI intentionally tests a single Python version"
-    assert f"CI runs only {versions[0]}" in readme
+    assert f"CI 仅使用 Python {versions[0]}" in readme
     # The README also names the declared floor and the venv requirement.
     assert f"CPython {minimum}+" in readme
     assert "`venv`/`ensurepip`" in readme

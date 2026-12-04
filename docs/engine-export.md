@@ -1,32 +1,32 @@
-# Engine export
+<a name="engine-export"></a>
+# 导出到游戏引擎
 
-> Owns: Aseprite-compatible export for Phaser and Flame · Index: [docs/README.md](README.md)
+`sprite-gen export-aseprite` 为已合成的图集导出 Aseprite 兼容 JSON，可交给 Phaser 或 Flame 的加载器。导出会引用原有 PNG，供引擎在运行时读取。
 
-`sprite-gen export-aseprite` describes a composed sprite-gen atlas using the JSON schema consumed by Aseprite loaders. It does not create an editable `.aseprite` source file and it does not re-encode the PNG.
-
-Run it after `compose-atlas`:
+先运行 `compose-atlas`，再运行：
 
 ```bash
 $SPRITE_GEN_ROOT/.venv/bin/sprite-gen export-aseprite --run-dir <run-dir>
 ```
 
-The default output is `<run-dir>/exports/aseprite.json`. It pairs with the existing `sprite-sheet-alpha.png` named by `manifest.json.game_input`. Because compose already applied `curation.json`, the export includes the final selected order, reused cells, transforms, pixel edits, clones, and breathe cells through the atlas rectangles it references.
+默认得到 `<run-dir>/exports/aseprite.json`，并与 `manifest.json.game_input` 指向的 `sprite-sheet-alpha.png` 配套。图集中已包含按 `curation.json` 生效的选帧、顺序、变换、像素编辑、副本和呼吸帧。
 
-## Mapping
+<a name="mapping"></a>
+## 字段对应
 
-| sprite-gen manifest | Aseprite-compatible JSON |
-|---|---|
-| `frame_layout.rows.<state>[i]` | `frames[]` rectangle in playback order |
-| `animation.rows.<state>.durations_ms[i]` | frame `duration` in milliseconds |
-| state name and global frame range | `meta.frameTags[]` |
+| sprite-gen 清单 | Aseprite 兼容 JSON |
+| --- | --- |
+| `frame_layout.rows.<state>[i]` | `frames[]` 中按播放顺序排列的矩形 |
+| `animation.rows.<state>.durations_ms[i]` | 该帧的 `duration`，单位为毫秒 |
+| 动作名和全局帧范围 | `meta.frameTags[]` |
 | `game_input` | `meta.image` |
 | `frame_layout.sheetWidth` / `sheetHeight` | `meta.size` |
 
-Repeated playback instances keep repeated rectangles under distinct numeric frame keys. This preserves sprite-gen's shared-cell representation while presenting the sequential frame keys expected by engine loaders.
+重复使用的图格按播放顺序获得不同帧索引，并保留相同的取图矩形。
 
 ## Phaser
 
-Phaser accepts Aseprite JSON in array or hash form and creates animations from `meta.frameTags`. The default `json-array` output uses stringified global frame indices, the tag ranges, and each frame's own duration.
+Phaser 支持数组和映射形式的 Aseprite JSON，并按 `meta.frameTags` 创建动画。默认输出 `json-array`，包含字符串形式的全局帧索引、标签范围及每帧的显示时长。
 
 ```javascript
 this.load.aseprite('hero', 'sprite-sheet-alpha.png', 'aseprite.json');
@@ -34,25 +34,27 @@ this.anims.createFromAseprite('hero');
 this.add.sprite(100, 100, 'hero').play('idle');
 ```
 
-Phaser's official API documents `load.aseprite` and `createFromAseprite`; its implementation looks up each tagged frame by the stringified numeric index and reads each frame's duration. Sources: [Phaser AnimationManager](https://docs.phaser.io/api-documentation/4.0.0/class/animations-animationmanager), [Phaser source](https://github.com/phaserjs/phaser/blob/master/src/animations/AnimationManager.js).
+[Phaser AnimationManager](https://docs.phaser.io/api-documentation/4.0.0/class/animations-animationmanager) · [实现源码](https://github.com/phaserjs/phaser/blob/master/src/animations/AnimationManager.js)
 
-## Flutter and Flame
+<a name="flutter-and-flame"></a>
+## Flutter 与 Flame
 
-Flame's `SpriteAnimation.fromAsepriteData` expects `frames` to be a map and builds one animation from every value in that map. It does not read `meta.frameTags`. Export one hash file per state:
+Flame 的 `SpriteAnimation.fromAsepriteData` 读取 `frames` 映射的全部值，每份 JSON 形成一个动画。请按动作分别导出：
 
 ```bash
 $SPRITE_GEN_ROOT/.venv/bin/sprite-gen export-aseprite --run-dir <run-dir> --format json-hash --split-states
 ```
 
-This writes `exports/aseprite/idle.json`, `walk.json`, and so on. Every file uses local indices beginning at `0`, points to the same atlas PNG, and preserves millisecond frame durations. The relevant behavior is visible in Flame's official [`SpriteAnimation.fromAsepriteData` source](https://github.com/flame-engine/flame/blob/main/packages/flame/lib/src/sprite_animation.dart).
+例如 `exports/aseprite/idle.json` 和 `walk.json`，均使用从 `0` 开始的动作内索引，共用图集 PNG，并保留每帧的毫秒时长。 [Flame 实现源码](https://github.com/flame-engine/flame/blob/main/packages/flame/lib/src/sprite_animation.dart)
 
-## Limits
+<a name="limits"></a>
+## 使用范围
 
-- The exporter is structurally tested against the fields the loaders consume, but the repository does not run a browser Phaser app or Flutter runtime in CI.
-- `loop` remains in `manifest.json`. Aseprite frame tags carry direction and range but no sprite-gen loop policy, and Flame's Aseprite factory constructs its default looping animation without reading tags.
-- The curation webview is unchanged. This is a post-compose CLI export, not a new webview download button.
-- The exporter refuses malformed row mappings and output paths outside the run directory. Split-state files are staged as a complete directory and then published together.
+- 当前测试验证输出结构与加载器要求的字段。浏览器中的 Phaser 或 Flutter 运行效果应在目标项目验证。
+- 循环选项仍由 `manifest.json` 的 `loop` 字段提供。Aseprite 标签表示帧范围与播放方向，Flame 构建默认循环动画。
+- Aseprite 兼容 JSON 由合成后的 CLI 命令导出。输出路径须位于运行目录内，否则命令会拒绝写入。按动作拆分时先准备完整输出目录，再一并发布。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [docs/README.md](README.md) — documentation index
+[文档索引](README.md)

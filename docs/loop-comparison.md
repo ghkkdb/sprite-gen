@@ -1,8 +1,9 @@
-# Comparing delivered loops
+<a name="comparing-delivered-loops"></a>
+# 比较传递的循环
 
-`video-loop-compare` reads the **final strip and metadata**, including any
-`video-sway` changes. A loop report supplies provenance; its seam score and
-pass status do not describe later pixels and are never used as comparison scores.
+`video-loop-compare` 读取 **FINAL 条带和 Metadata**，包括任何
+`video-sway` 变化。 循环报告提供出处； 它的 Seam 分数和
+传递状态不描述后来的像素，也从未用作比较分数。
 
 ```bash
 sprite-gen video-loop-compare \
@@ -12,96 +13,98 @@ sprite-gen video-loop-compare \
   --candidate-report candidate.loop.json --report comparison.json
 ```
 
-All inputs are read only. Exit 0 means a comparison was produced, including an
-`unknown` verdict. Invalid JSON, image/metadata geometry disagreement, empty
-frames, invalid numeric timing and I/O failures are errors, with nonzero exit.
-The output cannot overwrite an input. The JSON written to `--report` is also
-printed to stdout.
+所有输入都是只读的。 出口 0 表示产生了比较，包括
+`unknown` 判决。 无效的 JSON、image/metadata 几何分歧、空的
+帧、无效的数字定时和 I/O 故障是错误的，退出为非零。
+输出不能覆盖输入。 写入 `--report` 的 JSON 也是
+打印到 STDOUT 的。
 
-## Report contract
+<a name="report-contract"></a>
+## 合同
 
-The report has `kind: "sprite-gen-video-loop-comparison"`, `schema_version: 1`
+报告有 `kind: "sprite-gen-video-loop-comparison"`，`schema_version: 1`
 and `metric_version: "same-sample-defects-v1"`.
 
-| Field | Meaning |
+| 字段 | 含义 |
 |---|---|
 | `verdict` | `improved`, `non_regressing`, `regressed`, or `unknown` |
-| `reasons` | Machine-readable codes explaining the verdict; an input-specific reason starts with `baseline:` or `candidate:` |
-| `baseline`, `candidate` | The actual artifacts, decoded pixels, frame count, cell size, timing, source cut, producer and follow presence |
-| `<side>.artifacts.{strip,meta,report}.{sha256,bytes}` | SHA-256 and size of each **original file's bytes**; JSON whitespace is significant |
-| `<side>.pixels_sha256` | SHA-256 of the ordered decoded RGBA cell bytes |
-| `measurement_engine.implementation_sha256` | Fingerprint of the video, keying, resampling, GIF and CLI code that performed the measurement |
-| `axes.<axis>` | `baseline`, `candidate`, `comparable`, `reason`, `status` for that axis |
-| `limits` | What the comparison does not establish |
+| `reasons` | 机器可读代码 判决； 输入特定的原因从 `baseline:` 或 `candidate:` |
+| `baseline` 开始， `candidate` | 实际伪影、解码像素、帧数、单元大小、时序、源切割、生产者和跟随存在 |
+| `<side>.artifacts.{strip,meta,report}.{sha256,bytes}` | SHA-256 和每个 **ORIGINAL 文件的 BYTES** 的大小； json空白是显着的|
+| `<side>.pixels_sha256` | SHA-256 的有序解码 RGBA 小区字节 |
+| `measurement_engine.implementation_sha256` | 进行测量的视频、键控、重采样、GIF 和 CLI 代码的指纹 |
+| `axes.<axis>` | `baseline`， `candidate`、`comparable`、`reason`、`status` 用于该轴 |
+| `limits` | 比较不建立 |
 
-Freeze the bytes to be uploaded before invoking the comparison, then upload
-those exact bytes. An application binds their digests to its active revision,
-checks that revision again before activation, and owns its acceptance decision.
-An application that automatically replaces a result should accept **only
-`improved`**. Revision IDs, database transactions and billing are outside the
-engine. A comparator error must remain an error; it is not permission to adopt
-a candidate on an old seam score.
+冻结要上传的字节 比较，然后上传
+那些精确的字节。 应用程序将其摘要绑定到其主动修订中，
+在激活前再次检查该修订，并拥有其接受决定。
+自动替换结果的应用程序应接受 **ONLY
+`improved`**。 修订 ID、数据库事务和计费在
+引擎之外。 比较器错误必须保持错误； 不允许在旧接缝分数上采用
+候选人。
 
-## What v1 can order
+<a name="what-v1-can-order"></a>
+## 什么V1 可以订购
 
-The order is deliberately limited to measured defects at **the same original
-sample times, playback timing, crop and scale**. `video-loop` records the
-ordered original keyed PNG sequence hash, count and fps in `source`, and a
-`source_cut` in strip metadata. The source identity is read before cleanup,
-size hold and anchoring. The strip builder records its actual `sample_indices`
-and `source_rect`; foot anchoring has no fixed source rectangle.
+该订单故意限制在**相同的原始
+采样时间、播放时间、作物和 规模**。 `video-loop` 记录
+在 `source` 中订购的原始键控 PNG 序列哈希、计数和 FPS 以及
+`source_cut` 条带元数据。 在清理、
+大小保持和锚定之前读取源标识。 条带建设者记录其实际的 `sample_indices`
+和 `source_rect`； 脚锚没有固定的源矩形。
 
-The comparator requires consistent source evidence on both sides. It does not
-regenerate a baseline, infer provenance from a filesystem path, rotate a cycle,
-resample time, align each body to remove its bob, or assign a foot identity from
-a silhouette peak. A different cut, a cycle-aligned strip without a proven
-source mapping, legacy evidence, missing/inconsistent timing or unverified
-coordinates returns `unknown`. Different cuts with different seam-ratio
-denominators are therefore never ranked by those ratios.
+比较器要求双方一致的源证据。 它不会
+重新生成基线，从文件系统路径中推断出处，旋转一个循环，
+重新采样时间，对齐每个主体以删除其 bob，或分配一个脚的身份
+剪影峰。 一个不同的切割，一个没有经过验证的
+源映射、遗留证据、missing/inconsistent 定时或未经验证的
+坐标的循环对齐的条带返回 `unknown`。 因此，具有不同接缝比
+分母的不同切口永远不会按这些比率进行排名。
 
-For comparable inputs, each frame's `dark_excess`, `outline_loss` and
-`partial_excess` is measured against its two actual final neighbours with
-`rife.smear`. Positive excess is compared frame by frame, without averaging
-away a worse frame. The seam is the mean absolute difference of premultiplied
-RGBA over the shared native cell canvas, also reported per second. A worsening
-component yields `regressed`; no weighted total score is constructed.
+对于可比输入，每帧的 `dark_excess`、`outline_loss` 和
+`partial_excess` 是根据其两个实际的最终邻居测量的
+`rife.smear`。 逐帧对正的过剩进行比较，而不会使
+得到一个更差的帧。 接缝是预乘
+RGBA 与共享本机单元画布的平均绝对差，也每秒报告。 恶化的
+分量产生 `regressed`； 没有构造加权总分。
 
-An improvement additionally needs **byte-identical alpha coverage at each
-sample**. This proves preservation of the silhouette's pose, bob and size
-without making an aesthetic assumption that less motion is better. Changed
-coverage with no measured regression is `unknown`: v1 cannot certify the
-intended deformation of feet, hair or soft parts. This is a limitation, not a
-request to hold every frame still. Equal pixels and timing are
-`non_regressing`, never `improved`. Non-regression describes these axes only,
-not the drawing's overall quality.
+一个改进还需要 **BYTE 相同的 alpha 覆盖在每个
+sample**。 这证明了剪影的姿势、鲍勃和尺寸
+的保存，而不会做出更少的运动更好的美学假设。 更改了
+覆盖率，没有测量回归是 `unknown`：V1 无法证明
+脚、毛发或软部件的预期变形。 这是一个限制，而不是
+请求以保持每一帧的静止。 相等的像素和时序是
+`non_regressing`，从不 `improved`。 非回归仅描述这些轴，
+不是图纸的整体质量。
 
-Colour changes must be confined to frames that previously failed the shared
-interpolation policy (`smear` or `outline`), and those changed frames must now
-pass it. Other drawings stay byte-identical. A smaller seam obtained by
-flattening colour animation is not sufficient: it returns
-`changed-unfaulted-drawings-unverified`. A remaining interpolation fault returns
-`interpolation-fault-remains`. These are `unknown` unless another comparable
-axis already proves a regression.
+颜色更改必须限制在以前共享的
+插值策略（`smear` 或 `outline`）的帧中，并且这些更改的帧现在必须
+传递它。 其他图纸保持字节相同。
+平整彩色动画获得的较小接缝是不够的：它返回
+`changed-unfaulted-drawings-unverified`。 剩余插值故障返回
+`interpolation-fault-remains`。 这些是 `unknown`，除非另一个可比较的
+轴已经证明了回归。
 
-`body_motion` reuses the common-body tracker from `video-sway`.
-`top_band_motion` is the existing silhouette-top observation, which may follow
-an accessory instead of a head. Both are descriptive; reducing their motion
-is not scored as improvement. Rigid scale pumping is not inferred from a
-changing silhouette bounding box.
+`body_motion` 重用 `video-sway` 的公共身体跟踪器。
+`top_band_motion` 是现有的轮廓顶部观测，它可能遵循
+的附件而不是头部。 两者都是描述性的； 减少他们的运动
+没有被评为改进。 刚性比例抽水不是从
+改变的轮廓边界框推断出来的。
 
-Both automatic and fixed gait cuts emit `gait.status: "unverified"` with
-`reason: "own-foot-contacts-not-identified"`, cut-local silhouette signals and
-any existing search screens. These signals neither identify the character's
-own feet nor prove two alternating contacts. Comparing the same source samples
-preserves their relative phase; it does not certify that the source was a
-correct gait cycle.
+自动和固定步态削减发射 `gait.status: "unverified"` 以
+`reason: "own-foot-contacts-not-identified"`、切割本地轮廓信号和
+任何现有搜索 屏幕。 这些信号既不识别角色的
+自己的脚，也不能证明两个交替的触点。 比较相同的源样本
+保留了它们的相对相位； 它不证明源是
+正确的步态周期。
 
-Common reason codes include `identical-pixels-and-timing`,
+常见原因代码包括 `identical-pixels-and-timing`、
 `measured-defect-reduced-with-motion-preserved`, `no-measured-defect-improvement`,
 `different-source-samples-phase-unverified`, `different-timing`,
 `spatial-basis-unverified`, `changed-coverage-pose-preservation-unverified`,
 `changed-unfaulted-drawings-unverified`, `interpolation-fault-remains`,
-`<axis>:regressed`, and the input-prefixed `source-provenance-missing`,
+`<axis>:regressed`，以及输入前缀 `source-provenance-missing`，
 `source-provenance-invalid`, `source-provenance-inconsistent`,
 `source-report-unverified`, `source-samples-unverified`,
 `source-geometry-invalid`, `source-geometry-inconsistent`,
@@ -109,51 +112,50 @@ Common reason codes include `identical-pixels-and-timing`,
 `loop-playback-unverified`, `timing-missing`, `cycle-duration-missing`,
 `timing-inconsistent`, `nonuniform-timing-unsupported`.
 
-See [loop repair](loop-repair.md) for proposal rejection and the interpolation
-quality bounds, and [video pipeline](video-pipeline.md) for processing stages.
+看 [循环修复](loop-repair.md) 对于提案拒绝和插值
+质量范围，以及 [VIDEO 管道 ](video-pipeline.md) 用于处理阶段。
 
-## Restoring the active cut from source
+<a name="restoring-the-active-cut-from-source"></a>
+## 从源端恢复活动切割
 
-`video-loop-repair` proposes a separate output for one damaged interior cell.
-It preserves the cut, metadata, normal cells, boundary cells, and actual GIF/WebP
-schedule. No interpolation is called. This operation has its own contract:
-repair report `schema_version: 4`, comparison `schema_version: 6`,
-`metric_version: source-restoration-v5`, `policy_version:
-key-protected-source-copy-one-step-cap-jump-ghost-guard-v1`, `scope:
-processing-defect-restoration`, `operation: restore_active_cut`. The v1
-comparison above is unchanged. Earlier versions are not this contract:
-`source-restoration-v4` (2.40.0 – 2.43.0) made the same cell without [the ghost
-guard](#the-ghost-guard), so it could take a filmed ghost back where the cut
-gave it way; `source-restoration-v3` (2.39.0) also accepted it without [the
-jump guard](#the-jump-guard); and two unreleased drafts, `source-restoration-v1`
-and `-v2`, copied the whole source cell and never capped a pixel. Their evidence
-and receipts are refused, never read as v5: a v4 repair report given to
-`video-loop-compare` is an input error, and a request whose baseline carries a
-v4 receipt in its loop report is shared `unknown`,
-`restoration-receipt-policy-unsupported`. The origin itself is still a valid
-first request. A restored cell's pixels are made as in v4; proposal IDs change
-with the versions.
+`video-loop-repair` 为一个损坏的内部单元提供单独的输出。
+它保留了切割、元数据、正常单元格、边界单元和实际的 GIF/WebP
+计划。 不调用插值。 此操作有自己的契约：
+维修报告 `schema_version: 4`，比较 `schema_version: 6`，
+`metric_version: source-restoration-v5`、`policy_version: key-protected-source-copy-one-step-cap-jump-ghost-guard-v1`、`scope: processing-defect-restoration` 和 `operation: restore_active_cut`。上面的第一版比较指标继续适用。较早版本采用各自的契约：
+`source-restoration-v4` (2.40.0 – 2.43.0) 在没有 [ 的情况下制作了相同的单元格
+GUARZ](#the-ghost-guard)，因此它可以将拍摄的幽灵带回切割
+给它的地方； `source-restoration-v3` (2.39.0) 也接受了它没有 [The
+跳跃守卫 ](#the-jump-guard)； 和两个未发布的草稿，`source-restoration-v1`
+和 `-v2`，复制了整个源单元，并且从未封顶一个像素。 他们的证据
+和收据被拒绝，永远不要读作 V5：给
+`video-loop-compare` 的 V4 维修报告是一个输入错误，基线带有一个请求
+V4 收据在其循环报告中共享 `unknown`、
+`restoration-receipt-policy-unsupported`。 原点本身仍然是一个有效的
+第一个请求。 恢复单元的像素与 V4 中的一样； 提案 ID 使用版本更改
+。
 
-### What a restored cell is
+<a name="what-a-restored-cell-is"></a>
+### 什么是恢复的单元格在目标单元中的
 
-In the target cell, a pixel that differs from the source at the same place and
-the same source time becomes the source's pixel, **unless the source's pixel
-would raise the key-colour guard there**. Such a place is one of two kinds.
+，与源不同的像素和
+相同的源时间成为源的像素， **unless 源的像素
+将提高关键色护罩在那里**。 这样的地方是两种之一。
 
-- **A made excess of one step.** A cell is a resample of its source frame, and
-  mixing two colours that are both under the bar can give a colour over it
-  ([video pipeline](video-pipeline.md), "Cells"). Where the source's cell is
-  exactly one step over the bar and no visible source pixel its colour was mixed
-  from is over it, the source's pixel is written with the keyed channels one
-  step lower (green: `G - 1`; magenta: `R - 1` and `B - 1`). Its coverage and
-  its other channel are the source's.
-- **Anything else** keeps the delivered pixel: an excess a source pixel under
-  that place already carries (the subject's own key-coloured material, or spill
-  the keying left), and a made excess deeper than one step.
+- **a 超一步。** 一个单元是其源帧的重采样，
+  混合两种颜色都可以给出 其上的颜色
+  ([VIDEO Pipeline](video-pipeline.md), "Cells")。 源的单元格是
+  正好比bar上的一步和没有可见的源像素的颜色混合
+  ，源的像素与键控通道一起写入一个
+  步骤 下部（绿色：`G - 1`；洋红色：`R - 1` 和 `B - 1`）。 它的覆盖率和
+  其其他通道是源的。
+- **ANYTHING ELSE** 保留交付的像素：
+  下的一个过量的源像素 材料，或溢出
+  键控），并使多余的部分比一步深。
 
-Every other pixel of the output is the whole RGBA of the origin's or the
-source's at that place: nothing is blended, moved or borrowed from another
-frame, and a colour hidden under zero coverage never gains coverage.
+输出的每个其他像素都是原点的整个 RGBA 或该位置的
+源：没有从另一个
+帧中混合、移动或借用任何内容，以及 隐藏在零覆盖下的颜色永远不会获得覆盖。
 
 ```text
 K(p)       = alpha(p) x max(0, key hue excess(p) - 8)        whole numbers
@@ -169,55 +171,55 @@ output(p)  = source(p) where copied,
              origin(p) everywhere else
 ```
 
-`K` is 255 times the alpha-weighted excess of `axes.key_colour`, with the same
-full-spill bar and the same hue test (green: `G - max(R, B)`; magenta:
-`min(R, B) - G`), so yellow, cyan, red and blue are not the key's hue. The
-window is the resampler's own (`sprite_gen/util/resample.py`, `mix_windows`),
-read on the cleaned, ramped and cropped source frame the cell was resampled
-from. A cell at its frame's size is a copy, so nothing in it is a made excess.
-The masks are made by the engine from the actual files and have no manual
-input: no dilation, blur, key cleanup or tuning. When nothing is raised the
-output is the whole source cell.
+`K` 是 `axes.key_colour` 的 alpha 加权过量的 255 倍，具有相同的
+全溢出条和相同的色调测试（绿色： `G - max(R, B)`；洋红色：
+`min(R, B) - G`），所以黄色、青色、红色和蓝色不是关键的色调。
+窗口是重新采样器自己的 (`sprite_gen/util/resample.py`, `mix_windows`),
+读取清理、斜坡和裁剪的源帧 重新采样
+从。 框架大小的单元格是副本，因此其中没有任何东西是多余的。
+面罩由引擎从实际文件中制作，没有手动
+输入：无扩张、模糊、按键清理或调谐。 当没有升高时
+输出是整个源单元。
 
-One step is the least a whole-number channel can change. It bounds what the cap
-does to a pixel; it does not say that a deeper cap would look right, and none is
-applied. A bright seam, such as yellow meeting cyan under a green key or red
-meeting blue under a magenta one, mixes far over the bar and is a real colour
-of the picture: capping it would draw a darker line than either side. The
-general resample is not changed and caps nothing; only this operation, which
-knows the key and both pictures, does.
+一个步骤是最小的全数通道可以改变。 它限制了什么帽子
+对像素执行； 它没有说更深的帽子看起来是正确的，没有一个是
+应用。 明亮的接缝，例如绿色钥匙或红色下的黄色与青色相遇
+在洋红色下遇到蓝色，在酒吧上远处混合，是一种真实的颜色
+图片：加上它会画一条比任一侧更暗的线。 那个
+一般重采样没有改变，没有上限； 只有这个操作，
+知道钥匙和两张照片，都知道。
 
-**The output's coverage must be the source's at every pixel.** A capped pixel
-has the source's alpha. Where a protected place has another alpha in the origin
-than in the source, keeping the delivered pixel would keep a silhouette the
-source does not have, so that proposal ends with `status: unknown`,
-`common_failure: false`, reason `protected-pixel-alpha-conflict` and empty
-`outputs`. Nothing is written. It used that proposal's attempt; the next
-independent proposal may be tried. A target with no copied and no capped place
-ends the same way with `no-unprotected-source-pixel`. No protected pixel is
-given up to make a candidate pass, however few they are.
+** 输出的覆盖范围必须是每个像素处的源的覆盖范围。** 一个有盖的像素
+有源的阿尔法。 受保护的地方在原点中有另一个 alpha
+比在源中，保留交付的像素将保持轮廓
+source 没有，因此提议以 `status: unknown` 结尾，
+`common_failure: false`，原因 `protected-pixel-alpha-conflict` 和空
+`outputs`。 什么都没有写。 它使用了该提案的尝试； 下一个
+可以尝试独立提案。 没有复制和没有封顶的地方的目标
+`no-unprotected-source-pixel` 的结尾方式相同。 没有受保护的像素
+放弃通过候选人通过，无论他们很少。
 
-### The origin
+<a name="the-origin"></a>
+### 起源
 
-Restoration needs three sets of files, all read and hashed again on every call:
+恢复需要三组文件，每次调用都重新读取和散列：
 
-| Input | What it is |
+| 输入 | 是什么 |
 |---|---|
-| source | the clip, canvas, ordered keyed PNGs, extraction report and their manifest |
-| origin | the five loop files the **first** restoration of this loop started from |
-| baseline | the five loop files active now |
+| 源 | 剪辑、画布、订购键控 PNG、提取报告及其清单 |
+| 原产地 | 五个循环文件 **FIRST** 恢复此循环 |
+| 基线 | 现已激活的五个循环文件现在激活 |
 
-On a first request the origin is the baseline: pass the same five files twice.
-After a candidate is adopted, the next request passes the adopted five files as
-the baseline and **the same origin as before**. The origin is required and is
-never guessed from the baseline. An application records the origin's object keys
-and digests at the first request and supplies those bytes from then on; the
-origin is evidence for recomputation, not a second copy of the active result.
+在第一个请求上 原点是基线：将相同的五个文件传递两次。
+在通过候选后，下一个请求传递了五个文件作为
+基线和 ** 与之前的 ** 相同的原点。 原点是必需的，并且是
+从基线中从未猜出过。 应用程序记录源的对象密钥
+并在第一个请求中进行消解，并从那时起提供这些字节；
+原点是重新计算的证据，而不是活动结果的第二个副本。
 
-First retain the actual clip, canvas, keyed PNGs, and extraction report. New
-extractions can use `video-frames --source-manifest source.json --reference
-canvas.png` alongside their normal extraction flags. To inventory an existing
-extraction without extracting it again:
+首先保留实际的剪辑、画布、键控 PNG 和提取报告。 新
+提取可使用`video-frames --source-manifest source.json --reference canvas.png` 与其正常的提取标志一起。 对现有的
+提取进行清点，而无需再次提取：
 
 ```bash
 sprite-gen video-source-manifest \
@@ -225,12 +227,12 @@ sprite-gen video-source-manifest \
   --frames-dir frames/keyed --out source.json
 ```
 
-The receipt binds input bytes, ordered keyed PNG bytes, actual video PTS,
-extraction report recipe and measurement implementation/environment. It is an
-inventory of supplied evidence, not a signature or an assertion of a historical
-producer's identity. Preserve the extraction environment log with the manifest.
-Consumers must retain immutable source files. The source sequence and input
-hashes are read and checked again, not trusted from a `verified` flag.
+收据绑定输入字节、订购键控 PNG 字节、实际视频 PT、
+提取报告配方和测量 implementation/environment。 它是
+提供的证据清单，而不是历史
+生产者身份的签名或断言。 使用清单保留提取环境日志。
+消费者必须保留不可变的源文件。 重新读取和检查源序列和输入
+哈希值，不受 `verified` 标志的信任。
 
 ```bash
 sprite-gen video-loop-repair \
@@ -243,114 +245,116 @@ sprite-gen video-loop-repair \
   --out-dir candidate-1 --name loop --proposal-index 1 --report repair-1.json
 ```
 
-`--out-dir` must not exist. Artifacts are built in a sibling staging directory
-and published together. `outputs` maps `strip`, `meta`, `report`, `gif`, `webp`
+`--out-dir` 不得存在。 工件是在同级目录中构建的
+并一起出版。 `outputs`映射`strip`、`meta`、`report`、`gif`、`webp`
 to `loop.strip.png`, `loop.strip.json`, `loop.loop.json`, `loop.gif`, `loop.webp`.
-`--name` sets their common stem. The repair report is separate and must not
-replace any input or candidate artifact.
+`--name` 设置了它们的共同词干。 维修报告是分开的，不得
+替换任何输入或候选工件。
 
-The engine enumerates up to three independent single-cell proposals, ranked by
-source-relative damage. `--proposal-index` is one-based, limited to 1–3. A cell
-already restored, a strip or playback boundary cell and a cell that is not
-played are never proposed. The stable `proposal_id` binds the baseline's five
-digests, the origin's five digests, the source inputs and sequence, the
-projection, the policy version, the target and the digests of its three masks.
-Repeating the same index is the same proposal, not a retry strategy. The
-application owns its deadline, attempted IDs and adoption transaction.
+该发动机列举了最多三个独立的单细胞提案，按
+源相对损坏排名。 `--proposal-index` 是基于一的，限制为 1–3。 从未提议过已经恢复的小区
+、条带或播放边界单元和未播放的
+的小区。 稳定的 `proposal_id` 绑定基线的五个
+摘要、源的五个摘要、源输入和序列、
+投影、策略版本、目标和摘要 它的三个面具。
+重复相同的索引是相同的提议，而不是重试策略。
+应用程序拥有其截止日期、尝试的 ID 和采用交易。
 
-| Repair field | Contract |
+| 维修现场 | 契约 |
 |---|---|
 | `status` | `candidate`, `no_change`, `unknown`, or `exhausted` |
-| `common_failure` | A shared evidence failure; do not try the other proposals |
-| `reasons` | Machine-readable explanation |
-| `proposals_available`, `proposal_limit`, `proposal_index` | Available independent candidates and request budget |
-| `proposal_id`, `target` | Selected identity and zero-based cell; null for a no-op |
-| `applied_cells` | Cells earlier requests restored, in order, as rebuilt from the origin |
-| `origin_artifacts`, `baseline_artifacts`, `candidate_artifacts` | Exact five-file byte receipts (`sha256`, `bytes` per file) |
-| `source_artifacts`, `projection` | Source inputs, fixed transform, size hold applied on a held cut (`size_hold`: `padding_ltrb` and `cut_frames`), sample PTS and exact correspondence |
-| `partial.copied`, `partial.capped`, `partial.protected` | The three masks of the target: `size`, `count`, row-major run lengths `rle` (the first run is clear) and `sha256` of the packed bits |
-| `partial.alpha_equals_source` | Whether the output's coverage is the source's; `false` only with `protected-pixel-alpha-conflict` |
-| `partial.capped_pixels` | `count`, and for the first 256 in row order (`listed`) `x`, `y`, `origin_rgba`, `source_rgba`, `output_rgba`, and `source_window` (`[left, top, right, bottom]`, inclusive, in the cropped source frame) |
-| `partial.protected_pixels` | `count`, `alpha_conflicts`, and for the first 256 in row order (`listed`) `x`, `y`, `origin_rgba`, `source_rgba`, `origin_key_weight`, `source_key_weight`, `source_key_excess`, `source_window_key_weight` (the most `K` in its window), `alpha_equal`. A place is protected, not capped, when `source_key_excess` is not 9 or `source_window_key_weight` is not 0 |
-| `comparison` | Initial measurement of written files; compare again after finalization |
-| `interpolation_calls` | Always zero in this operation |
+| `common_failure` | 共享证据失败； 不要尝试其他提案 |
+| `reasons` | 机器可读的解释 |
+| `proposals_available`, `proposal_limit`, `proposal_index` | 可用的独立候选人和请求预算 |
+| `proposal_id`，`target` | 选定的标识和零基小区； 无操作 |
+| `applied_cells` | 小区的null 按顺序恢复 |
+| `origin_artifacts`, `baseline_artifacts`, `candidate_artifacts` | 确切的五文件字节收据（`sha256`, `bytes` 每个文件） |
+| `source_artifacts`、`projection` | 源输入、固定变换、应用保持的尺寸保持（`size_hold`： `padding_ltrb` 和 `cut_frames`)，采样点和精确对应 |
+| `partial.copied`， `partial.capped`、`partial.protected` | 目标的三个掩码：`size`、`count`、行长运行长度 `rle`（第一次运行清除）和封装位的`sha256` |
+| `partial.alpha_equals_source` | 输出的覆盖范围是否为源的； `false` 仅带`protected-pixel-alpha-conflict` |
+| `partial.capped_pixels` | `count`，以及行顺序的第一个256（`listed`）`x`，`y`， `origin_rgba`、`source_rgba`、`output_rgba`和`source_window`（`[left, top, right, bottom]`，包括在裁剪的源帧中） |
+| `partial.protected_pixels` | `count`，`alpha_conflicts` 行次序(`listed`) `x`、`y`、`origin_rgba`、`source_rgba`、`origin_key_weight`、 `source_key_weight`、`source_key_excess`、`source_window_key_weight`（其窗口中最多的`K`）、`alpha_equal`。 `source_key_excess` 不是 9 或 `source_window_key_weight` 不是 0 |
+| `comparison` | 写入文件的初始测量； 最终确定 |
+| `interpolation_calls` | 在此操作中始终为零 |
 
-For a normal input, `no_change` copies all five files byte-for-byte and compares
-as `non_regressing`. If the legacy recipe cannot uniquely explain every
-unmodified cell of the origin, the result is shared `unknown` without a
-candidate. Historical repair indices are hints only: a target must have a final
-and source-relative interpolation fault, and its source reference must pass the
-common policy, its ghost reading included, and not be a frame the cut's ghost
-screen names ([the ghost guard](#the-ghost-guard)). A request whose proposals exist but are each refused stays
-`unknown` or `regressed` per proposal and keeps the active result; it is not
-reported as `no_change`.
+对于一个正常输入，`no_change` 复制所有五个文件的字节换字节，并将
+与 `non_regressing` 进行比较。 如果传统的配方不能唯一地解释每个
+未经修改的源单元，则结果是共享 `unknown` 而没有
+候选。 历史修复指数仅提示：目标必须有最终的
+和源相关插值故障，其源引用必须通过
+通用策略，包括其幽灵读数，而不是一帧 Ghost
+屏幕名称（[The Ghost Guard](#the-ghost-guard)）。 请求存在但每个提案都被拒绝的请求 停留
+`unknown` 或 `regressed` 并保持活动结果； 它不是
+报告为 `no_change`。
 
-The supported projection is scrub, small-component cleanup, optional integer
-body ramp, one shared integer crop and the standard resampler. New loop reports
-also record hashes before repair. A held fixed cut is projected by first holding
-each source frame by its recorded move (`size_hold.cut_frames`, `padding_ltrb`).
-This needs the report's hashes before repair and checks every frame against
-them; a held cut without the recorded moves (3.1.0) stays unknown
-(`source-processing-unsupported`). Legacy crops are bounded by the recorded
-scale recipe and canvas, with a search limit of 4096 hypotheses; multiple exact
-matches remain unknown. Frame-specific alignment, different cuts, subsampling,
-motion anchoring, cycle alignment, or unproven follow warps are not accepted.
-Do not rerun follow on a restoration output.
+支持的投影是 Scrub、小组件清理、可选的整数
+车身斜坡、一种共享的整数裁剪和标准的重采样器。 新的循环报告
+还在修复前记录哈希值。 预定的固定切割由首次持有投影
+每个源帧通过其记录的移动（`size_hold.cut_frames`, `padding_ltrb`).
+这需要在修复前进行报告的哈希值，并检查每帧的
+他们； 未记录移动的保持切割 (3.1.0) 保持未知
+(`source-processing-unsupported`)。 传统作物受记录的
+比例配方和画布的限制，搜索限制为 4096 个假设； 多个精确的
+匹配仍然未知。 不接受帧特定的对齐、不同的切割、子采样、
+运动锚定、循环对齐或未经证实的跟随扭曲。
+不要在恢复输出上重新运行跟随。
 
-### The receipt and what a later request rebuilds
+<a name="the-receipt-and-what-a-later-request-rebuilds"></a>
+### 收据和后来的请求重建
 
-A candidate's metadata is the baseline's, byte for byte. Its loop report is the
-origin's own report with one key added, `restoration`; the historical
-`jump_repair`, `producer` and animation records stay as the origin wrote them
-and are not a new quality verdict. The five final digests are in the repair and
-comparison reports, not in the loop report, which cannot hold its own digest.
+候选的元数据是基线的字节字节。 它的循环报告是
+Origin 自己的报告，其中添加了一个密钥，`restoration`； 历史的
+`jump_repair`、`producer` 和动画记录保留在原产地写下
+并且不是新的质量判决。 五个最终摘要在修复和
+比较报告中，不在循环报告中，它不能保存自己的摘要。
 
-| `restoration` field | Contract |
+| `restoration` 场 | 契约 |
 |---|---|
-| `operation`, `metric_version`, `policy_version` | This contract |
-| `origin_artifacts` | The origin's five byte receipts |
-| `source_artifacts`, `source` | Source input receipts and the ordered keyed sequence identity |
-| `projection` | Recipe, crop, cell, scale, wrap, size hold applied on a held cut (`size_hold`: `padding_ltrb` and `cut_frames`), samples, PTS, reference pixel hashes |
-| `applied` | One entry per restored cell, in the order they were adopted; a cell appears once |
-| `applied[].target`, `source_index` | The cell and its source frame |
-| `applied[].copied`, `capped`, `protected` | The three masks, as in the repair report |
-| `applied[].origin_rgba_sha256`, `source_rgba_sha256`, `output_rgba_sha256` | The cell in the origin, in the source projection and as restored |
-| `applied[].alpha_equals_source` | Always `true` for an applied cell |
-| `applied[].proposal_id`, `baseline_artifacts`, `baseline_pixels_sha256` | The proposal, the five files it was proposed on and their decoded cells |
-| `applied[].measurement_engine` | The implementation that wrote the entry; a later one recomputes everything else |
+| `operation`, `metric_version`, `policy_version` | 本合同 |
+| `origin_artifacts` | 原点的五个字节收据 |
+| `source_artifacts`、`source` | 源输入接收和有序键控序列标识符 |
+| `projection` | 配方、作物、细胞、规模、包裹、尺寸保持在固定切割上应用（`size_hold`： `padding_ltrb` 和 `cut_frames`)，采样，PTS，参考像素哈希 |
+| `applied` | 每个恢复的小区按其采用的顺序进行一次条目； |
+| `applied[].target`, `source_index` | |
+| `applied[].copied`, `capped`, `protected` | 三个口罩，如维修报告 |
+| `applied[].origin_rgba_sha256`， `source_rgba_sha256`、`output_rgba_sha256` | 原点中的小区，在源投影中和复原的 |
+| `applied[].alpha_equals_source` | 为应用小区始终`true` |
+| `applied[].proposal_id`、`baseline_artifacts`、`baseline_pixels_sha256` | 提议、提出的五个文件及其解码单元 |
+| `applied[].measurement_engine` | 写入条目的实现； 后来的一个重新计算了所有其他 |
 
-Nothing in a receipt is trusted. Every request reads the origin, the source and
-the baseline, proves the projection on **the origin's** normal cells, then
-makes each applied cell again from the origin and the source in the recorded
-order. Each must have been a proposal of the loop as it stood before it, must
-give the recorded masks and digests, and must pass the protections on that
-loop. Which places are capped is decided again from the source frames and the
-resampler's windows, never read from the receipt. The cells read from the
-baseline must then equal the rebuilt ones: an applied cell its partial copy,
-every other cell the origin's. The rebuilt pixels are an expectation to compare
-with; they never replace the baseline's files. A restored cell therefore stays
-verified although it is no longer the source's whole cell.
+收据中没有任何东西是可信的。 每一个请求都读取原点、源和
+的基线，证明了 ** 原点的 s** 正常单元，然后
+在记录的
+顺序中从原点和源再次创建应用单元。 每个都必须是循环的提议，必须
+提供记录的掩码和摘要，并且必须通过该
+循环的保护。 哪些地方被封顶是从源帧和
+重采样器的窗口中再决定的，从不从收据中读取。 从
+基线读取的单元必须等于重建的单元：应用单元的部分副本，
+每隔一个源的单元。 重建的像素是比较
+的期望； 他们从不替换基线的文件。 因此，一个恢复的细胞保持
+已验证，尽管它不再是源的整个细胞。
 
-These are errors, with nonzero exit: an origin that already carries a receipt;
-a baseline that differs from the origin without a receipt; a receipt naming
-another origin or source; an applied entry that is repeated, out of range, not
-a proposal of its prefix, or whose mask, digests or protections the inputs do
-not reproduce; an emptied or extended receipt; changed metadata bytes or a
-changed report outside the receipt; and baseline pixels that differ from the
-rebuilt ones in any cell. A receipt of another metric or policy version is
-shared `unknown` with `restoration-receipt-policy-unsupported`.
+这些是错误，非零退出：已携带收据的原点；
+与原点不同的基线，没有收据； 将
+命名为另一个来源或来源的收据； 重复的条目，超出范围，而不是
+其前缀的提议，或其掩码、消化或保护输入
+不重现； 清空或延长的收据； 更改的元数据字节或
+在收据之外更改了报告； 和与
+在任何单元中重建的。 另一个指标或策略版本的收据是
+共享 `unknown` 以 `restoration-receipt-policy-unsupported`.
 
-An earlier file digest in `applied[].baseline_artifacts` is a label bound into
-that entry's proposal ID: the first must be the origin's, and the pixels each
-stands for are recomputed (`baseline_pixels_sha256`). Digests are not a
-signature. A caller that replaces the origin, the source and their manifest
-together presents a different history, which the engine cannot tell from the
-first; the application's stored origin digests and its revision check own that
+`applied[].baseline_artifacts`中的较早文件摘要是绑定到
+中的标签，该标签是条目的提议ID：第一个必须是源的，以及每个
+的像素 代表重新计算 (`baseline_pixels_sha256`)。 摘要不是
+签名。 将原点、源及其清单
+一起替换的来电者呈现出不同的历史，引擎无法首先从
+中分辨出来； 应用程序的存储源摘要及其修订检查
 boundary.
 
-### Comparing the final artifacts
+<a name="comparing-the-final-artifacts"></a>
+### 比较最终的伪影
 
-Compare the final artifacts using the **same** source inputs and origin:
+比较最终的伪影 **same** 源输入和源：
 
 ```bash
 sprite-gen video-loop-compare \
@@ -366,63 +370,64 @@ sprite-gen video-loop-compare \
   --repair-evidence repair-1.json --report comparison-1.json
 ```
 
-The comparator rebuilds the baseline from the origin and the source, makes the
-target's masks and partial copy again, and reads all five final artifacts.
-Changed JSON whitespace changes its byte receipt. A changed file no longer
-bound by the repair evidence is an input error. All verdicts return exit 0;
-malformed, missing or changed source/origin/evidence files and encoder/decoder
-failures return nonzero. An unsupported mapping is `unknown`, not an execution
-error disguised as a normal result.
+比较器从原点和源重建基线，使
+目标的掩码 和部分副本，并读取所有五个最终文物。
+更改了 JSON 空白更改其字节接收。 不再受修复证据约束的
+文件是输入错误。 所有判决返回 0 出口；
+格式错误、丢失或更改 source/origin/evidence 文件和 encoder/decoder
+故障返回非零。 不支持的映射是 `unknown`，而不是伪装成正常结果的执行
+错误。
 
-The report carries `origin`, `baseline` and `candidate` (each with its five
+报告载有 `origin`、`baseline` 和 `candidate`（各自带五个
 `artifacts`), `source.artifacts` and `source.sequence`, `provenance.applied`
-(the earlier cells as rebuilt), `restoration` (the changed cell's `target`,
-`proposal_id`, masks and protected pixels, as in the repair report),
+（重建的较早的单元），`restoration`（更改的单元的 `target`，
+`proposal_id`，掩码和受保护 像素，如修复报告中），
 `preservation`, `playback`, `axes`, `cleared_faults` and `gait`.
 
-`improved` requires that the one changed cell is byte-exact the partial copy
-made from the origin and the source, its coverage the source's, the candidate's
-receipt the recomputed one, at least one cleared actual fault, unchanged normal
-cells and metadata bytes, and no worsening protected axis, the jump around the
-changed cell and each cell's ghost included. A changed cell that
-is not that copy (a pixel outside the masks, a capped place left uncapped or
-capped further) returns `regressed` with
-`changed-cell-is-not-the-verified-source-copy`; a receipt that differs returns
-`unknown` with `candidate-report-differs-from-verified-receipt`; changed
-metadata bytes `candidate-metadata-bytes-changed`; equal pixels with any other
-changed file `unchanged-pixels-with-changed-artifacts`.
+`improved` 要求一个更改的单元格是字节精确的部分副本
+由原点和来源制成，其覆盖源的， 候选的
+收据 重新计算的1个，至少1个清除的实际故障，正常的
+单元和元数据字节，并且没有恶化的受保护轴，跳转到
+更改了单元格，包括每个单元格的幽灵。
+不是该副本的更改单元格（掩码外的像素，未封顶或
+进一步封顶）返回 `regressed` 并使用
+`changed-cell-is-not-the-verified-source-copy`; 退货的收据
+`unknown` 和 `candidate-report-differs-from-verified-receipt`； 更改了
+元数据字节 `candidate-metadata-bytes-changed`； 与任何其他
+更改文件 `unchanged-pixels-with-changed-artifacts` 的像素相等。
 
-The common outline/smear thresholds apply to every final frame, including
-neighbours of the restored one. Raw partial coverage is reported; the protected
-quantity is excess over the fixed source reference with common source
-neighbours. Restoring natural antialiasing may increase raw partial coverage.
-Boundary pixels and actual playback intervals stay identical. GIF quantization
-and WebP decoding are checked against the strip export mapping, with their
-actual integer delays recorded separately from fractional strip timing. A cell
-the mapping shows again right after an identical one (a filmed ghost the cut
-gave way to the frame beside it) is one frame of both files, held for the sum
-of its delays — in hundredths of a second in the GIF, which stores the sum so —
-and is checked as one; `strip_indices` still lists every scheduled cell.
+常见的 outline/smear 阈值适用于每个最终帧，包括恢复的
+邻居。 报告原始部分覆盖率； 受保护的
+数量超过了公共源
+邻居的固定源参考。 恢复自然抗锯齿可能会增加原始部分覆盖率。
+边界像素和实际播放间隔保持一致。 GIF 量化
+和 WebP 解码是根据条带导出映射检查的，其
+实际整数延迟与分数条带定时分开记录。 一个小区
+映射在一个相同的之后再次显示（拍摄的幽灵
+让位于它旁边的框架）是两个文件的一帧，为总和
+它的延迟——在 GIF 中的百分之一秒内，它存储了总和——
+并被检查为一； `strip_indices` 仍然列出每个计划单元。
 
-Key-colour protection is read again from the final strip, whatever the masks
-promised. `axes.key_colour.introduced_excess` sums only the positive per-pixel
-increases of the alpha-weighted excess on the fixed canvas, per cell, and
-`introduced_pixels` counts the pixels that increased. The sum is not a pixel
-count. A reduction elsewhere cannot offset newly introduced spill, even when
-the cell's total tint decreases. The bar, the per-pixel rule and the coverage
-rule are the same for a capped cell: the cap is what lets the source's pixel
-meet them, not an exception to them. A normal cell that already carries a made
-excess is not a target and is never rewritten; `axes.key_colour.baseline`
-reports it as delivered.
+无论面罩如何，从最终条形中再次读取密钥颜色保护
+承诺。 `axes.key_colour.introduced_excess` 仅对每个像素的正数求和
+固定画布上的 alpha 加权过量的增加，每个单元格，以及
+`introduced_pixels` 计算增加的像素。 总和不是像素
+数。 其他地方的减少不能抵消新引入的泄漏，即使
+细胞的总色调减少。 条形、每像素规则和覆盖范围
+有封顶单元的规则是相同的：上限是让源的像素
+遇见他们，而不是他们的例外。 一个已经携带 Made 的普通细胞
+过剩不是目标，永远不会重写； `axes.key_colour.baseline`
+将其报告为交付。
 
-### The jump guard
+<a name="the-jump-guard"></a>
+### 跳跃卫士
 
-A target is a cell the jump repair replaced, and the repair replaced it because
-the source frame at that time left the loop's flow ([loop
-repair](loop-repair.md), section 2). The in-between it adopted may have melted,
-and that is what restoration clears; the source frame it replaced is still the
-jump. Its pixels can clear the melt and bring the jump back. `axes.jump` reads
-the size reading's step score on the final cells of both loops:
+目标是跳跃修复更换的单元格，并且修复替换了它，因为
+此时的源帧留下了循环流（[LOOP）
+修复](loop-repair.md)，第2节）。 它所采用的中间可能已经融化，
+这就是恢复所清除的地方； 它更换的源帧仍然是
+跳跃。 它的像素可以清除熔体并使跳跃恢复。 `axes.jump` 读取
+两个循环最终单元格上的大小读数分数：
 
 ```text
 score[k]   = repair.jump_scores(cells, facing, box)["score"][k]    step k: cell k to cell k+1, the last to the first
@@ -432,56 +437,56 @@ jump(c)    = max(score[c - 1], score[c])                           the step into
 regressed  where jump(candidate) > jump(baseline) at a changed cell
 ```
 
-The score is the size reading: per step, the change of coverage over the whole
-box and over the hair behind the body, each over its own median in the loop, the
-larger of the two. The jump repair picked frames by it until it picked them by
-the flow reading ([loop repair](loop-repair.md), section 2); the guard still
-reads the size, and its record is unchanged. Both loops are scored on one box,
-the source cells' (the jump repair reads the box of the loop as filmed), with
-the facing the repair recorded. More than the baseline's is worse. No bound is
-read: the baseline is the measure. A rise is a measured
-worsening, as on every other axis, so the verdict is `regressed` with
-`jump:regressed`, not `unknown`, and the next independent proposal may be
-tried. A fall alone does not make a candidate `improved`: that still needs a
-cleared fault.
+分数是大小读数：每步，整个
+框和后面头发的覆盖范围的变化 机身，每一个都在它自己的循环中值中，
+两者中较大。 跳跃修理由它挑选帧，直到它被
+选取它们的流读数（[LOOP REPAIR](loop-repair.md)，第 2 节）； 守卫仍
+读取大小，其记录不变。 两个循环都在一个盒子上评分，
+源单元的'（跳跃修复读取回路的盒子，拍摄时），
+面向记录的修复。 比基线更差。 没有界限是
+读取：基线是度量。 上升是测得的
+恶化，与其他轴一样，因此判定为`regressed` 与
+`jump:regressed` `unknown`，下一个独立的提议可能是
+试过。 仅跌倒并不能使候选 `improved`：仍然需要
+清除故障。
 
-| `axes.jump` field | Meaning |
+| `axes.jump` 字段 | 含义 |
 |---|---|
-| `baseline`, `candidate` | Each step's score on that loop |
-| `whole`, `hair` | The two parts of the scores, each with `baseline` and `candidate` |
-| `facing`, `hair_box`, `box` | The recorded facing, the hair box as fractions of `box`, and `box` in cell pixels (`[left, top, right, bottom]`) |
-| `cells` | Per changed cell: `cell`, `steps` (`[c - 1, c]`, cyclic), and its `baseline` and `candidate` reading |
-| `status` | `regressed` when a changed cell's reading rises, `improved` when one falls and none rises, else `non_regressing` |
+| `baseline`, `candidate` | 循环上的每一步分数 |
+| `whole`, `hair` | 分数的两个部分，各有 `baseline` 和 `candidate` |
+| `facing`, `hair_box`, `box` | 记录面 `box` 和 `box` 小区像素中的分数 (`[left, top, right, bottom]`) |
+| `cells` | 每更换单元：`cell`、`steps`（`[c - 1, c]`、循环） `baseline`和`candidate`读取|
+| `status` | `regressed` 当一个改变的单元格读数上升时，`improved` 一落时，没有上升，否则 `non_regressing` |
 
-The jump repair records the facing it read the hair with (`video-loop
---facing`). A loop report whose repair names replaced cells but no facing, or a
-facing other than `right` or `left`, cannot say which steps were read: the
-request is shared `unknown` with `jump-repair-facing-unverified`. A loop whose
-repair replaced no cell has no target and reads no facing; its no-op reports
-`axes.jump` as `{"facing": null, "cells": [], "status": "non_regressing",
-"reason": "no-jump-repaired-cell"}`.
+跳跃修复记录面向它读取头发的（`video-loop
+--facing`)。 一个循环报告，其修复名称替换了单元格但没有面向，或
+面对以外的 `right` 或 `left`，不能说读了哪些步骤：
+请求是共享的 `unknown` 以 `jump-repair-facing-unverified`。 一个循环，其
+修复替换的循环 没有单元格没有目标并且读取没有饰面； 其无操作报告
+`axes.jump` 为 `{"facing": null, "cells": [], "status": "non_regressing", "reason": "no-jump-repaired-cell"}`。
 
-In use, a cell the jump repair made is restored only where the in-between
-jumped more than the source frame does, as when it lost coverage (a limb left a
-pale ghost). Where the in-between was the smoother step and only its drawing
-melted, the restored cell is `regressed` and the delivered in-between stays.
+在使用中，跳跃修复的单元仅在
+跳跃的地方恢复到比源帧更多的跳跃，就像它失去覆盖时一样（肢体留下了
+苍白的幽灵）。 在中间是更平滑的步骤，只有其拉丝
+熔化的情况下，恢复的电池是 `regressed` 和交付的中间部分。
 
-The guard reads coverage, not colour. A wrong colour in a source frame is
-seen only through the jump it came with: where the in-between jumped more, the
-source frame is restored with its colour, right or wrong. The comparison reads
-no colour bound beyond the key colour's.
+保护读取覆盖范围，而不是颜色。 源帧中的错误颜色是
+仅通过它随附的跳跃看到：中间跳跃的地方更多，
+源帧以其颜色进行了恢复，无论是对还是错。 比较中显示
+没有超出关键颜色的颜色。
 
-### The ghost guard
+<a name="the-ghost-guard"></a>
+### 幽灵守卫
 
-`video-loop` gives a filmed ghost way in its jump repair stage ([loop
-repair](loop-repair.md), section 2): the cell then shows RIFE's frame between
-the two clean frames beside it, or one of them, and is listed in
-`jump_repair.replaced` like a frame made for a jump. Its source frame at that
-time is the ghost. The source's pixels clear any fault the cell carries, and
-before this guard nothing read the ghost: the smear and outline faults measure
-a frame against its neighbours, and partial coverage was read only beyond the
-source reference's own, which is the ghost. So `source-restoration-v4` could
-propose such a cell and accept the ghost back.
+`video-loop` 在跳跃修复阶段提供了一个拍摄的幽灵方式 ([loop
+repair](loop-repair.md)，第 2 节）：然后单元格显示
+之间的 rife 帧之间的两个干净帧，或其中之一，并列在
+`jump_repair.replaced` 就像一个用于跳跃的框架。 它的源帧在那个
+时间是鬼。 源的像素清除小区携带的任何故障，以及
+在此之前没有读取鬼读鬼：涂抹和轮廓故障测量
+对邻居的一帧，并且部分覆盖仅被读取超出
+源自参考，这是鬼。 所以 `source-restoration-v4` 可以
+提出这样的单元并接受幽灵回来。
 
 ```text
 filmed     = interpolation_quality.ghost_screen(the cut's source frames, cropped, at their own size)
@@ -491,43 +496,43 @@ faults     smear and outline as before, and `ghost` over 0.003 where `filmed` re
 regressed  where max(0, ghost(candidate) - 0.003) > max(0, ghost(baseline) - 0.003) at any cell
 ```
 
-The screen is the one `video-loop` read the cut with, on the frames each cell
-was resampled from, so a cell is no target where the cut named its source
-frame a ghost. The faults every final cell is judged by now carry its own ghost
-reading, and `axes.ghost` reads it on final pixels as `outline_loss` and
-`dark_excess` are read: excess over the limit, any rise `regressed` with
-`ghost:regressed`. A loop the screen does not read (drawn part-covered, a glow,
-a translucent cape) is not judged: no `ghost` in the faults, and `axes.ghost`
-is `non_regressing` with `reason: "loop-drawn-part-covered"`.
+屏幕是一个 `video-loop` 读取的切割，在每个单元格上重新采样
+，因此一个单元是没有目标的 cut 命名为其源
+帧幽灵。 故障每一个最终单元都由自己的Ghost
+读取，`axes.ghost`在最终像素上读取它作为`outline_loss`和
+读取 `dark_excess`：超出限值，任何上升 `regressed` 与
+`ghost:regressed`。 屏幕未读取的循环（绘制部分覆盖，发光，
+A 半透明斗篷）不被判断：故障中没有 `ghost`，以及 `axes.ghost`
+是 `non_regressing` 和 `reason: "loop-drawn-part-covered"`。
 
-| `axes.ghost` field | Meaning |
+| `axes.ghost` 字段 | 含义 |
 |---|---|
-| `filmed` | The screen of the cut's source frames: `limit`, `thick_px`, `level`, `reads`, `ghosts` (each `frame` and its reading), `why` where it does not read |
-| `baseline`, `candidate`, `reference` | Each cell's own reading on that loop's final cells and on the source reference cells |
+| `filmed` | 切割源帧的屏幕：`limit`、`thick_px`、 `level`、`reads`、`ghosts`（每个`frame`及其读数）、`why` |
+| `baseline`, `candidate`, `reference` | 每个小区自己的读数 循环的最终单元和源参考单元 |
 | `threshold` | 0.003 (`interpolation_quality.GHOST_WARN`) |
-| `status` | `regressed` when a cell's excess rises, `improved` when one falls and none rises, else `non_regressing` |
+| `status` | `regressed` 当一个小区的过量上升时，`improved` 一落下而无上升时，否则 `non_regressing` |
 
-The reading thins with the cell: a band a few pixels thick in the source frame
-can read under the limit in a cell scaled down, so the target rule reads the
-source frames, where the cut read them.
+读数变薄：带几 源帧中的像素厚
+可以在一个单元格下的限制下读取，因此目标规则读取
+源帧，其中 cut 读取它们。
 
-For an outline-specific UI success message, require `verdict == improved` and
-an `outline` entry in `cleared_faults[].faults`. `axes` contains raw baseline,
-reference and candidate values for outline/smear, source-relative partial
-coverage and key colour. `gait.source_order == preserved` proves source motion
-order only; `gait.absolute == unverified` remains explicit. A restored cell is,
-at each place, the source's pixel, the source's pixel capped one step, or the
-delivered one; these measurements do not claim the source's whole drawing, nor
-to repair mistakes already in it.
+对于一个特定于大纲的 UI 成功消息，需要 `verdict == improved` 和
+AN `outline` 条目 `cleared_faults[].faults`。 `axes` 包含原始基线、
+参考值和 outline/smear 的候选值，源-相对部分
+覆盖范围和关键颜色。 `gait.source_order == preserved` 证明源运动
+仅订购； `gait.absolute == unverified` 仍然明确。 一个恢复的细胞是，
+在每个位置，源的像素，源的像素覆盖一步，或
+交付了一份； 这些测量不要求来源的整个图纸，也没有
+修复已经存在的错误。
 
-A candidate-specific unknown or regression may be followed by the next unused
-proposal within budget. Shared unknown stops the request. Upload and activate
-only the final five digests returned by comparison; a file's existence or the
-initial repair report is not authority to replace the active revision.
+候选人特定的未知或回归可能会跟随下一个未使用的
+预算范围内的提案。 共享未知会停止请求。 上传和激活
+相比之下，只有最后五个摘要返回； 文件的存在或
+初始维修报告无权更换主动修订。
 
-Every proposal in one request starts from the same immutable baseline. Proposal
-2 does not include proposal 1. After adoption, a subsequent request must supply
-the adopted five files as its new baseline with the unchanged origin, so its
-proposal IDs and baseline digests change. Once all supported damage has been
-restored, the next request is a byte-exact no-op. A client must never apply an
-old proposal or compare receipt to the new baseline revision.
+一个请求中的每个提案都从同一个不可变的基线开始。 提案
+2 不包括提案 1. 采用后，必须提供后续请求
+采用了五个文件作为其新的基线，原点不变，因此其
+提案 ID 和基线摘要会发生变化。 一旦所有支持的损坏
+恢复后，下一个请求是字节精确的 no-op。 客户绝不能申请
+旧提案或将收据与新的基线修订进行比较。

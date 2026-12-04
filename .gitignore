@@ -27,3 +27,20 @@ CLAUDE.md
 # build artifacts of an in-place release build (scripts/release_publish.py without --prebuilt)
 /build/
 /dist/
+
+# 个人配置和生成产物
+.env
+.env.*
+!.env.example
+/.sprite-gen-config/
+/outputs/
+/hero.png
+/hero.png.raw.png
+
+# 仅跟踪本项目的协作技能
+/.agents/skills/*
+!/.agents/skills/sprite-gen-spec/
+!/.agents/skills/sprite-gen-verify/
+!/.agents/skills/sprite-gen-review/
+!/.agents/skills/sprite-gen-doc-sync/
+!/.agents/skills/sprite-gen-release/

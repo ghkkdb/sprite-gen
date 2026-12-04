@@ -1,173 +1,174 @@
-# Loop repair — RIFE in-betweens for jump frames, the jolt index, one cycle per set
+<a name="loop-repair--rife-in-betweens-for-jump-frames-the-jolt-index-one-cycle-per-set"></a>
+# 循环修复与质量检查
 
-> Owns: Where RIFE runs and what it costs, which model and augmentation it runs with, its two backends (the binary and PyTorch, the latter in this process or on a GPU elsewhere), how it is installed and what runs without it, jump-frame repair in `video-loop`, the flow reading (frames off a walk's way), the eased retime (a part that rushes on its way), the part pop (a hand or a foot that jumps at the wrap), the seam bridge (the wrap of a loop that is not a walk), the jolt index and its gate, cycle alignment across a direction set, the redrawn wrap of a pinned clip (`--wrap-blend`), held cells (a picture shown again) and a cut given above its clip's rate (`--fill-held`, `--out-fps`) · Index: [docs/README.md](README.md)
+> 本页说明 RIFE 的部署、补帧、循环接缝、抖动评分和多方向步态对齐。也涵盖同一画面的重复显示、帧率调整与重绘接缝。参见 [文档索引](README.md)。
 
-A walk loop cut from a generated clip can look right in every still and still hitch when it
-plays: the video model redraws thin hair a little differently every frame, and now and then
-a ponytail lands somewhere it was not one frame earlier. This doc owns the three repairs
-`video-loop` and `video-set` make for that, all built on one optical-flow interpolator.
+模型生成的步行动画即使每张静帧看起来正常，也可能在连续播放时抖动。例如，偶尔有一帧把头发或配饰画到了偏离轨迹的位置。`video-loop` 与 `video-set` 使用同一套基于光流的插值方法来修复这类问题。
 
-Not to be confused with [frame-interpolation.md](frame-interpolation.md) (a *generative*
-in-between drawn by an image model, where RIFE was retired because it smears a changed
-*appearance*) or [seamless-video-loop.md](seamless-video-loop.md) (RIFE bridging an ambient
-clip's seam). Here RIFE only ever makes a frame between two neighbours of the *same* walk,
-where the appearance does not change and only the motion does — the case optical flow is for.
+不要与 [frame-interpolation.md](frame-interpolation.md) 混淆 *GENERATIVE*
+由图像模型绘制，Rife 因涂抹更改而退休，因为它涂抹了
+*APPEARANCE*) 或 [seamless-video-loop.md](seamless-video-loop.md)（RIFE 桥接环境
+夹子的接缝）。 在这里，Rife 只在 *SAME* 行走、
+的两个邻居之间形成一个帧，外观不会改变，只有运动会发生——这种情况是光流的情况。
 
-## 1. RIFE — what runs, where, and what it costs
+<a name="1-rife--what-runs-where-and-what-it-costs"></a>
+## 1. Rife — 运行什么、在哪里以及花费了多少
 
 ### What
 
-[rife-ncnn-vulkan](https://github.com/TNTwise/rife-ncnn-vulkan), TNTwise's fork of nihui's, release
-**20250112**, model **`rife-v4.25`** (Practical-RIFE 4.25, shipped inside the release zip) with no
-test-time augmentation. The engine calls the binary as an external tool, like `ffmpeg` and `img2webp`;
-nothing is vendored into the package. Each image goes to the binary padded with zeros, at its top left, to
-a multiple of 128 each way, and the frame that comes back is cut to the pair's size (`rife.MODELS`):
-Practical-RIFE pads 4.25 to 128 at scale 1, and the binary pads it only to 64 itself, which took fewer
-frames on one of the cuts measured ([Which model](#which-model--measured-2026-11-01) below).
+[RIFE-NCNN-VULKAN](https://github.com/TNTwise/rife-ncnn-vulkan)，NTNWISE的分叉，发布
+**20250112**，型号**`rife-v4.25`** 4.25，在发布压缩包内发货），没有
+测试时间增强。 引擎将二进制文件作为外部工具调用，如 `ffmpeg` 和 `img2webp`；
+没有在包中供应任何东西。 每张图像进入左上角的二进制填充，到
+一个 128 的倍数，返回的帧被切割成对的大小 (`rife.MODELS`)：
+实用 rife pads 4.25 到 128 比例为 1，二进制仅将其焊接到 64 本身，这需要更少的
+帧上测量的切割之一（[WHERM](#which-model--measured-2026-11-01)）。
 
-`rife-v4.6`, the model of 3.14.0 and before, ships in the same zip and runs where it is named:
-`SPRITE_GEN_RIFE_MODEL_NAME=rife-v4.6`, or `SPRITE_GEN_RIFE_MODEL` naming a `rife-v4.6` directory. It
-runs as it ran: every call asks for the binary's augmentation, spatial and temporal (`-x -z`; [Which
-setting](#which-setting--measured-2026-10-15) below), each image handed as it is, and its frames are
-3.14.0's to the byte (this release's binary with `-x -z` made 20221029's frames on the three public cuts of
-`tests/fixtures/rife-cuts`, every frame). `SPRITE_GEN_RIFE_TTA` names another augmentation for it — `-x`,
-`-z`, both, or empty for none — and anything else is refused. `rife-v4.25` runs with none: TNTwise's README
-marks `-x` and `-z` deprecated with rife-v4.25, and none is what was measured, so naming either is
-refused, not run. A model name the engine does not run, a model directory not named as the model it holds
-(the binary reads the model's version from the directory's name) and a name and a directory that disagree
-are refused too.
+`rife-v4.6`，3.14.0 和之前的型号，在同一个邮编中发货，运行在它的名称：
+`SPRITE_GEN_RIFE_MODEL_NAME=rife-v4.6`， 或 `SPRITE_GEN_RIFE_MODEL` 命名 `rife-v4.6` 目录。 它
+在运行时运行：每个调用都要求二进制的增强、空间和时间（`-x -z`；[which
+设置](#which-setting--measured-2026-10-15)，每个图像都按原样递交，其帧是
+3.14.0的到字节（此版本的二进制文件与 `-x -z` 制造 20221029的三个公开剪辑的框架
+`tests/fixtures/rife-cuts`，每一帧）。 `SPRITE_GEN_RIFE_TTA` 命名它的另一个增强 - `-x`,
+`-z`，两者都为空，其他任何东西都被拒绝。 `rife-v4.25` 运行时：TNTWISE 的自述
+标记 `-x` 和 `-z` rife-v4.25，没有被测量的，所以命名是
+拒绝，而不是运行。 引擎不运行的模型名称，一个不命名为其包含
+的模型目录（二进制文件从目录的名称中读取模型的版本）以及不同意
+的名称和目录。
 
-| Release zip, [TNTwise 20250112](https://github.com/TNTwise/rife-ncnn-vulkan/releases/tag/20250112) | Size | SHA-256 (measured 2026-11-01) |
+| 释放拉链， [tntwise 20250112](https://github.com/TNTwise/rife-ncnn-vulkan/releases/tag/20250112) | 尺寸 | SHA-256（2026-11-01测量） |
 |---|---|---|
 | `macos.zip` | 830.6 MB | `543bf845a6160d8ad29a10c2b7a0713e78781dc2505c62185f7d14c3265bb4c0` |
 | `ubuntu.zip` | 825.9 MB | `a4166da15a9839350a3695c35d9e19288c5c48c0fc9afc5aacb766d3d7f8ab62` |
 | `windows.zip` | 826.9 MB | `42ed35e115b026f222386648920218cb8a9c7ae1e23698a7363bdd2e1455aba3` |
 
-| Model file (measured 2026-11-01) | macOS, Ubuntu | Windows (its `flownet.param` has CRLF line ends) |
+| 模型文件（测量 2026-11-01） | macOS，Ubuntu | 窗口（其 `flownet.param` CRLF 线路结束） |
 |---|---|---|
 | `rife-v4.25/flownet.param` | `6ba231fb00e4ae82b120f938d9b2df91db32fbf322bd110f29450efaf61848d6` | `99d0f49866ff06f170c08e570e3e1b67b89019e3d11a87c8f0e7908fa50ab4c1` |
-| `rife-v4.25/flownet.bin` | `10de487a095e61cb2971c39e3b5e17005a70fba6201c77fb96e063f4423b583f` | the same |
+| `rife-v4.25/flownet.bin` | `10de487a095e61cb2971c39e3b5e17005a70fba6201c77fb96e063f4423b583f` | 相同的 |
 | `rife-v4.6/flownet.param` | `724569596bcd1e7b9fa50455c604777ebed99746d2ef40aa86e31b5725f1053c` | `28df14d57a225725ee5386f52eba422488450d37c9f40800ed4f62e8ba846692` |
-| `rife-v4.6/flownet.bin` | `f334ed2260149ce0188a6dcf049844e8b0cdd912e01cbcfb63553157d2508958` | the same |
+| `rife-v4.6/flownet.bin` | `f334ed2260149ce0188a6dcf049844e8b0cdd912e01cbcfb63553157d2508958` | 相同的|
 
-`rife-v4.6`'s two files on macOS and Ubuntu are 20221029's, the same bytes. The release's forty-odd other
-models (`rife` to `rife-v4.26-large`) are not kept.
+`rife-v4.6`在macOS和ubuntu上的两个文件是 20221029，相同的字节。 该版本的其他 40 个
+型号（`rife` 到 `rife-v4.26-large`）没有保留。
 
-#### The torch backend: `SPRITE_GEN_RIFE_BACKEND=torch`
+<a name="the-torch-backend-sprite_gen_rife_backendtorch"></a>
+#### 火炬后端：`SPRITE_GEN_RIFE_BACKEND=torch`
 
-The binary is the default. `SPRITE_GEN_RIFE_BACKEND=torch` runs the same model in PyTorch instead
-(`sprite_gen/video/rife_torch.py`), for a GPU the binary cannot run on: rife-ncnn-vulkan needs Vulkan,
-and a GPU offered for compute alone (CUDA with no Vulkan driver) has none. It is the same RIFE:
+二进制是默认值。 `SPRITE_GEN_RIFE_BACKEND=torch` 在 PyTorch 中运行相同的模型，而不是
+(`sprite_gen/video/rife_torch.py`)，对于二进制无法运行的 GPU：rife-ncnn-vulkan 需要 Vulkan，
+和单独提供计算的 GPU（没有 Vulkan 驱动程序的 CUDA）没有。 它是一样的流行：
 
-- the network is the model's IFNet (Practical-RIFE `IFNet_HDv3`), written again with its parameter
-  names: for `rife-v4.25` an encoder run on each image and five blocks at scales 16 to 1, each image
-  padded with zeros to a multiple of 128 as the engine hands the binary it; for `rife-v4.6` four blocks,
-  padded to 32 as the binary pads it;
-- its weights are read out of the binary's own model files above, checked against those SHA-256 first
-  (the binary's float16 weights widened as the binary widens them, no other download). For `rife-v4.25`
-  they are Practical-RIFE's published `flownet.pkl` (SHA-256
-  `6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2`, in its 4.25 zip of 2024-09-19)
-  cut to float16; on the CPU the network makes Practical-RIFE's own frame from those weights, byte for
-  byte (measured against its `train_log/IFNet_HDv3.py`, which is not vendored);
-- `rife-v4.25` runs once a frame, with no augmentation, and an augmentation named is refused; for
-  `rife-v4.6` one run does what one call of the binary does with `-x -z`: the pair turned its eight ways
-  and run both ways in time, every way's flows turned back and averaged at each of the network's four
-  levels, the frames averaged and rounded as the binary rounds them; `SPRITE_GEN_RIFE_TTA` means the same;
-- a frame is the same two runs (colour, coverage) and a read the same sixteen passes (section 4), the
-  engine's part of them done by the same code for either backend (`rife.frame_runs`, `rife.pass_runs`).
+- 网络是模型的 IFNet (Practical-rife `IFNet_HDv3`)，用其参数
+  重新编写，用于 `rife-v4.25` 一个编码器运行的编码器 每个图像和五个块在 16 到 1 的比例，每张图像
+  用零填充到 128 的倍数，因为引擎递给二进制它； 对于 `rife-v4.6` 四个块，
+  填充为 32 作为二进制填充它；
+- 其权重从上面的二进制文件自己的模型文件中读出，与那些 SHA-256 的第一个
+  （二进制的 float16 权重随着二进制扩展它们而加宽，没有其他下载）。 对于 `rife-v4.25`
+  ，它们是实用的 `flownet.pkl`（SHA-256
+  `6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2`） 4.25 ZIP 2024-09-19)
+  切割成浮点数16； 在 CPU 上，网络从这些权重中制作出实用的框架，用于
+  字节的字节（针对其未经供应商的 `train_log/IFNet_HDv3.py` 测量）；
+- `rife-v4.25` 每帧运行一次，没有增强功能，并且被拒绝的增强功能被拒绝； 对于
+  `rife-v4.6` 执行二进制的一个调用对 `-x -z` 的作用：该对改变了它的八种方式
+  并按时间双向运行 在网络的四个
+  级别中的每个级别中，流量都转回并平均，这些帧在二进制四舍五入时平均和舍入； `SPRITE_GEN_RIFE_TTA` 的意思相同；
+- 一帧是相同的两个运行（颜色，覆盖）和一个读取相同的十六遍（第 4 节），
+  引擎的一部分由相同的代码完成 （`rife.frame_runs`，`rife.pass_runs`）。
 
-No mirror of the pkl is kept: the backend reads the release zip's model, from GitHub like the binary, so
-it needs no file from Practical-RIFE's Google Drive, and the pkl's SHA-256 above (and in `NOTICE`) says
-which published weights those are.
+没有保留 pkl 的镜像：后端从 GitHub 中读取发布的 zip 模型，因此
+它不需要 Practical-Rife 的 Google 驱动器中的文件，以及 PKL 的 SHA-256（以及 `NOTICE`）表示
+发布的权重。
 
-| Variable | Values | Default |
+| 变量 | 值 | 默认 |
 |---|---|---|
-| `SPRITE_GEN_RIFE_BACKEND` | `ncnn` (the binary), `torch` | `ncnn` |
-| `SPRITE_GEN_RIFE_DEVICE` | `cuda`, `cpu` (the torch backend's device) | `cuda` |
+| `SPRITE_GEN_RIFE_BACKEND` | `ncnn`（二进制），`torch` | `ncnn` |
+| `SPRITE_GEN_RIFE_DEVICE` | `cuda`， `cpu`（火炬后端设备） | `cuda` |
 | `SPRITE_GEN_RIFE_MODEL_NAME` | `rife-v4.25`, `rife-v4.6` | `rife-v4.25` |
-| `SPRITE_GEN_RIFE_MODEL` | a model directory, named as its model | the model named, beside the binary (`ncnn`); the install root's (`torch`) |
-| `SPRITE_GEN_RIFE_TTA` | `-x`, `-z`, both, or empty (`rife-v4.6`; `rife-v4.25` takes empty only) | none for `rife-v4.25`, `-x -z` for `rife-v4.6`, for both backends |
-| `SPRITE_GEN_RIFE_EXECUTOR` | `module:attr`, the host's send to a GPU elsewhere (torch backend; below) | unset: in this process |
+| `SPRITE_GEN_RIFE_MODEL` | 一个模型目录，命名为它的模型 | 在二进制文件旁边命名的模型（`ncnn`）； 安装根 (`torch`) |
+| `SPRITE_GEN_RIFE_TTA` | `-x`、`-z` 或空（`rife-v4.6`；`rife-v4.25` 仅为空） | 无 `rife-v4.25`、`-x -z` 用于 `rife-v4.6`，两个后端 |
+| `SPRITE_GEN_RIFE_EXECUTOR` | `module:attr`，主机发送到其他地方的GPU（火炬后端；下）| 未设置：在此过程中 |
 
-Nothing falls back. With torch chosen the engine neither looks for the binary nor runs it. A device is
-not chosen for you and not traded for another: `cuda` where PyTorch finds no CUDA is refused, naming
-why (a PyTorch built for the CPU only, or a CUDA that finds no GPU), and does not run on the CPU.
-Apple's GPU (`mps`) is refused: no release lane measures it, and on a Mac the binary already runs on
-the GPU. PyTorch not installed, or no model where it looks, is RIFE not installed ("Without RIFE"
-below); a backend or device named wrong, a model whose files are not the pinned ones, or a device
-that fails as the network is put on it or as a frame runs (out of its memory, its driver or CUDA
-failing), is a RIFE that fails, in PyTorch's own words.
+没有什么可以回落。 在火炬选择的情况下，引擎既不寻找二进制也不运行它。 一个设备是
+没有为您选择也不交易：`cuda`，PyTorch 发现没有 CUDA 被拒绝，命名
+为什么（仅为 CPU 构建的 PyTorch，或没有找到 GPU 的 CUDA），并且不在 CPU 上运行。
+苹果的 GPU (`mps`) 被拒绝：没有发布通道测量它，而在 Mac 上，二进制文件已经运行
+GPU。 PyTorch 未安装，或未安装模型，未安装 Rife （“没有 rife”
+下面）； 名为错误的后端或设备，其文件不是固定的模型或设备
+当网络放置或在帧运行时失败（内存、驱动程序或 CUDA 的内存不足
+用 Pytorch 自己的话来说，失败）是一种失败的普遍现象。
 
-On CUDA every frame runs with cuDNN deterministic, its benchmark off and its convolutions in IEEE
-float32 (`torch.backends.cudnn.conv.fp32_precision = "ieee"`: PyTorch turns TF32 on by default), so the
-same frame twice is the same bytes on one GPU, driver and PyTorch. On the CPU it is the same bytes
-whatever the thread count. PyTorch does not promise the same bytes across GPUs or releases, so what
-made a frame (the backend, the model it runs and the bytes it loaded, its network code, PyTorch, on CUDA the GPU,
-driver, CUDA, cuDNN and those settings as they read back, on the CPU its instruction set) is the RIFE's
-identity, and a frame kept for one is never taken for another (section 4, `--between-cache`). The
-engine's reports name what made their frames: `interpolator.kind` is `rife-ncnn-vulkan` or
-`rife-torch`, `interpolator.model` the model, and the overlapped wrap counts the binary's calls (`binary_calls`) or the torch backend's
+在 CUDA 上，每一帧都以 cuDNN 确定性运行，其基准关闭和 IEEE 中的卷积
+float32（`torch.backends.cudnn.conv.fp32_precision = "ieee"`：PyTorch默认打开TF32），所以
+同一帧两次在一个 GPU、驱动程序和 PyTorch 上是相同的字节。 在CPU上是相同的字节
+无论线程数如何。 PyTorch 不会在 GPU 或版本中承诺相同的字节，因此
+创建了一个帧（后端，它运行的模型和它加载的字节，它的网络代码，pytorch，在 GPU 上，
+驱动程序、CUDA、CUDNN 以及它们在 CPU 上的指令集上读回的那些设置）是 Rife 的
+标识，并且永远不会为另一个保留帧（第 4 节， `--between-cache`）。
+引擎的报表名称是什么构成了他们的帧：`interpolator.kind` 是 `rife-ncnn-vulkan` 或
+`rife-torch`， `interpolator.model` 模型，重叠的包装计算二进制的调用 (`binary_calls`) 或火炬后端的
 runs (`runs`).
 
-#### A GPU elsewhere: `SPRITE_GEN_RIFE_EXECUTOR`
+<a name="a-gpu-elsewhere-sprite_gen_rife_executor"></a>
+#### a gpu 其他位置：`SPRITE_GEN_RIFE_EXECUTOR`
 
-A host with no GPU (a job container, say) can have the torch backend's frames made on a machine that
-has one. The engine knows nothing of what carries them. The host names a function of its own,
-`SPRITE_GEN_RIFE_EXECUTOR=module:attr`, from a request's bytes to its answer's, and that function
-reaches `sprite_gen.video.rife_torch.serve` on the GPU's machine: the same sprite-gen, with PyTorch
-and the model installed there (`sprite-gen rife install --backend torch`). The host needs neither.
-It sets `SPRITE_GEN_RIFE_BACKEND=torch` and no `SPRITE_GEN_RIFE_DEVICE`: the device is the
-executor's, and naming one here as well is refused. So is an executor named with the binary's
+没有 GPU（比如说作业容器）的主机可以在
+拥有的机器上制作火炬后端的框架。 发动机对携带它们的东西一无所知。 主机将其自己的函数命名为
+`SPRITE_GEN_RIFE_EXECUTOR=module:attr`，从请求的字节到其答案，该函数
+到达 `sprite_gen.video.rife_torch.serve` GPU的机器：同样的精灵代，与PyTorch
+和那里安装的型号（`sprite-gen rife install --backend torch`）。 主持人也不需要。
+它设置了 `SPRITE_GEN_RIFE_BACKEND=torch` 和 NO `SPRITE_GEN_RIFE_DEVICE`：该设备是
+执行者的，这里的命名也被拒绝了。 执行器也是用二进制的
 backend.
 
-| Asked for | Runs on the executor | Calls of the send |
+|请求的|运行的执行器| |
 |---|---|---|
-| a RIFE made (the probe) | none: the executor says what it is, loading the backend (the cold start) | 1 |
-| a frame | 2 (colour and coverage), with the augmentation this host names | 1 |
-| a read (the overlapped wrap) | 2, and the 32 runs of the sixteen passes, reduced there to how far they disagree | 1 |
+| A RIFE（探针） | 无：执行者说它是什么，加载后端（冷启动） | 1 |
+| A 帧 | 2（颜色和覆盖率） | 1 |
+| A 读取（重叠包装） | 2，以及 16 次传球中的 32 次运行，减少到他们不同意 | 的距离 1 |
 
-Frames are not batched: the repairs make and judge one frame at a time. A `video-loop` makes at
-most 53 calls: the probe, three flow repairs, nine eased frames and forty frames of the overlapped
-wrap. A `video-cycle-align` makes one call for each frame it makes, and the probe.
+帧不批量：一次修理和判断一帧。 `video-loop` 在
+最多 53 次调用：探头、三个流量修复、九个缓和帧和重叠的
+包裹的 40 帧。 `video-cycle-align` 对它发出的每一帧和探测器进行一次调用。
 
-A RIFE asks the executor what it is once, as it is made, and holds the answer for its life. The
-answer is the torch backend's identity there (above: the model bytes, its network code, PyTorch,
-on CUDA the GPU, its driver, CUDA, cuDNN and the determinism settings), with the protocol. The
-RIFE's identity, which `--between-cache` keys frames on (section 4), is that answer, the
-executor's name and this host's own part. Every frame and read carries the identity held. An
-executor that is not it any more (another GPU, driver or image) makes nothing, and the RIFE fails,
-naming what differs (`gpu: Tesla T4 -> NVIDIA L4`). An answer from another identity is not handed
-on. So one RIFE never hands on frames of two GPUs, and a frame it takes from the cache is the frame
-it would make. The next loop or alignment makes a new RIFE, which asks again and keys its frames
-anew. Containers of one image, GPU and driver are one executor: their hosts' CPU and name are no
-part of the identity, so a cache directory serves every one of them.
+A RIFE 询问执行者它是什么，因为它是制造出来的，并为其生命提供了答案。
+答案是 Torch 后端的身份（上图：模型字节、网络代码、PyTorch、CUDA 上的
+、其驱动程序、CUDA、CUDNN 和 确定性设置），与协议。
+的身份，`--between-cache` 键的帧（第 4 节），是那个答案，
+执行者的名字和这个主机自己的部分。 每一帧和读取都带有所持有的身份。 一个不再是它的
+执行器（另一个GPU、驱动程序或图像）什么都不做，而Rife失败，
+命名有什么不同（`gpu: Tesla T4 -> NVIDIA L4`）。 来自另一个身份的答案没有交给
+。 因此，一个 rife 从来没有交待两个 GPU 的帧，它从缓存中获取的帧是
+它会使。 下一个循环或对齐产生新的 rife，它再次询问并键入其帧
+重新。 一幅图像、GPU 和驱动程序的容器是一种执行者：它们的主机的 CPU 和名称为 NO
+身份的一部分，因此缓存目录服务于它们中的每一个。
 
-The host keeps to four things:
+主持人有四件事：
 
-- Name one GPU type for the executor, with no list to fall back on. A request a GPU of another type
-  takes fails the RIFE.
-- Run the same sprite-gen on both sides. A request names this host's `rife.py` by SHA-256, and an
-  executor of other code is refused as the RIFE is made.
-- Run one model on both sides. The executor runs the model its own environment names
-  (`SPRITE_GEN_RIFE_MODEL_NAME`, else `rife-v4.25`), and one that answers with another than this host's is
-  refused as the RIFE is made.
-- Do not deploy the executor anew while a loop or an alignment runs: that run fails, by why.
+- 为执行者命名一种 GPU 类型，没有可回头的列表。 请求另一种类型的 GPU
+  takes 失败了。
+- 在两侧运行相同的sprite-gen电机。 请求通过SHA-256命名此主机的`rife.py`，并且
+  其他代码的执行者在进行 RIFE 时被拒绝。
+- 在两侧运行一个模型。 执行器运行模型自己的环境名称
+  （`SPRITE_GEN_RIFE_MODEL_NAME`，其他`rife-v4.25`），与此主机的另一个回答是
+  被拒绝时被拒绝。
+- 在循环或对齐运行时不要重新部署执行程序：运行失败，原因。
 
-A send that raises, an answer that does not read (not the format, damaged or cut short on the
-way, or not the frame's size), or the executor's own failure (its model not installed, its GPU out
-of memory) is a RIFE that fails, in its words. Nothing is asked again, and nothing runs here or on
-another device in its place.
+发送的发送，一个不读的答案（不是格式，损坏或缩短
+方式，或者不是框架的大小），或者执行者自己的故障（它的模型未安装，它的 GPU 输出
+用它的话来说，记忆）是一种失败的普遍现象。 没有再问任何东西，这里或上面没有任何东西运行
+另一个设备在它的位置。
 
-A request and an answer are each one compressed NumPy archive (`np.savez_compressed`, read with
-`allow_pickle=False`). Its `header` is JSON: `protocol` (1) and `code` (the `rife.py` SHA-256),
-then `probe`, or `expect`, `t`, `modes` and `read`. Its images are RIFE's input as `rife.inputs`
-makes it: the colour (H × W × 3) and the coverage (H × W) of the two frames, uint8. The answer
-holds the identity, and the made colour and coverage (uint8) and, for a read, the disagreement
-(float32); or an error (`protocol`, `code`, `identity` or `failed`, with what it names). Each
-member of the archive is read whole, so its CRC-32 is checked before its array is read: an answer
-damaged on the way does not read, and hands on no other pixels. Reports name the executor:
-`interpolator` reads `kind` `rife-torch`, `executor`, and the executor's `device` and `gpu`; the
-overlapped wrap counts `runs` and `executor_calls`.
+一个请求和一个答案是每个压缩numpy 存档（`np.savez_compressed`，用
+`allow_pickle=False`读取）。 其`header`是JSON：`protocol`（1）和`code`（`rife.py` SHA-256），
+`probe`，或 `expect`、`t`、`modes` 和 `read`。 它的图像是 rife 的输入，因为 `rife.inputs`
+使它：两个帧的颜色 (h × w × 3) 和覆盖率 (h × w) uint8。 答案
+包含身份，以及制作的颜色和覆盖率 (uint8)，对于阅读，分歧
+(float32)； 或错误（`protocol`、`code`、`identity` 或 `failed` 及其名称）。 存档中的每个
+成员都是读取完整的，因此在读取数组之前对其CRC-32进行检查：在路上损坏的答案
+未读取，并且没有其他像素。 报告执行者的名称：
+`interpolator` 读取 `kind` `rife-torch`、`executor` 和执行者的 `device`和`gpu`；
+重叠包裹计数 `runs` 和 `executor_calls`。
 
 ### Install — `sprite-gen rife install`
 
@@ -175,273 +176,280 @@ overlapped wrap counts `runs` and `executor_calls`.
 sprite-gen rife install            # once per machine
 ```
 
-It downloads the zip for this platform (macOS, universal; Linux and Windows, x86-64), checks
-the SHA-256 above before anything is unpacked, and keeps only what the engine runs — the
-binary, `rife-v4.25/`, `rife-v4.6/`, `LICENSE` and `README.md` (and the DLLs on Windows), about 45 MB of
-the 830 MB zip (the zip carries every model the fork converted; 20221029's was 430 MB). It lands in the user data directory:
+它下载了这个平台的zip（macOS，Universal；Linux和Windows，x86-64），在解压任何东西之前检查
+SHA-256，并只保留引擎运行的内容 -
+二进制，`rife-v4.25/`，`rife-v4.6/`，`LICENSE`和`README.md`（以及Windows上的DLL），约45 MB
+830 MB zip（拉链中的每个型号都转换了叉子转换的型号；20221029 为 430 MB）。 登陆用户数据目录：
 
-| | Install root |
+| | 安装根 |
 |---|---|
-| any platform, when set | `$SPRITE_GEN_DATA_DIR/rife` |
-| macOS, Linux | `$XDG_DATA_HOME/sprite-gen/rife`, else `~/.local/share/sprite-gen/rife` |
+| 任何平台，当设置 | `$SPRITE_GEN_DATA_DIR/rife` |
+| macOS，Linux | `$XDG_DATA_HOME/sprite-gen/rife`, else `~/.local/share/sprite-gen/rife` |
 | Windows | `%LOCALAPPDATA%\sprite-gen\rife` |
 
-It unpacks into a staging directory and renames it into place, so an interrupted install
-leaves nothing half-written where the engine looks. A finished install of the same zip is left
-alone (`--force` unpacks again). It ends with a check frame: one frame half way between two
-discs through the installed binary, so a Linux machine with the files but no Vulkan driver
-finds out at install time (`--no-check` skips it). `--zip FILE` installs from a zip already
-downloaded (behind a proxy, in an image build), checked the same way; `--dir DIR` installs
-elsewhere and prints the `SPRITE_GEN_RIFE=…` line the engine then needs. Other platforms (Linux
-on ARM, for one) have no release build: build it from the repository and set `SPRITE_GEN_RIFE`.
-Either backend's install checks both models' files against their SHA-256 above once the zip is
-unpacked, and installs nothing where they differ. The check frame runs the model the engine runs
-(`SPRITE_GEN_RIFE_MODEL_NAME`, else `rife-v4.25`), and the report names it (`model`). An install of
-20221029 is left where it is; the engine looks for 20250112's directory.
+解压到暂存目录并将其重命名到位，因此中断安装
+在发动机外观上没有留下任何半书写的东西。 将相同的 zip 的完成安装仅保留
+（`--force` 再次解包）。 它以检查帧结束：通过安装的二进制文件在两个
+光盘之间的一帧中，因此在安装时发现有文件但没有vulkan驱动的linux机器
+（`--no-check` 跳过它）。 `--zip FILE` 从一个
+下载的zip安装（在映像构建中的代理后面），以同样的方式检查； `--dir DIR` 在其他地方安装
+并打印发动机所需的 `SPRITE_GEN_RIFE=…` 线路。 其他平台（ARM 上的 Linux
+）没有发布版本：从存储库构建它并设置 `SPRITE_GEN_RIFE`。
+后端的安装检查两个模型的文件，一旦
+解压，就不会在它们不同的地方安装任何内容。 检查帧运行模型 引擎运行
+（`SPRITE_GEN_RIFE_MODEL_NAME`，ELSE `rife-v4.25`），报表命名它（`model`）。 将安装
+20221029 的位置； 引擎查找 20250112 的目录。
 
-The engine finds the binary by, in order: `SPRITE_GEN_RIFE` (the binary's path), then
-`rife-ncnn-vulkan` on `PATH`, then the install root above. The model is `SPRITE_GEN_RIFE_MODEL` or the
-named model's directory (`rife-v4.25/` by default) next to the binary. nihui's 20221029 binary on `PATH`
-holds no `rife-v4.25/`, so it is RIFE not installed until the install above is run, or `SPRITE_GEN_RIFE`
-names this one, or `SPRITE_GEN_RIFE_MODEL_NAME=rife-v4.6` names the model it has. When an earlier place holds another RIFE, the install says which one
-the engine runs.
+引擎查找二进制文件，按顺序：`SPRITE_GEN_RIFE`（二进制路径），然后
+`rife-ncnn-vulkan` on `PATH`， 然后在上面安装根。 该模型是二进制文件旁边的 `SPRITE_GEN_RIFE_MODEL` 或
+命名的模型目录（默认为 `rife-v4.25/`）。 nihui的20221029二进制`PATH`
+没有`rife-v4.25/`，所以直到上面的安装运行才安装，或者 `SPRITE_GEN_RIFE`
+将此命名为 1，或 `SPRITE_GEN_RIFE_MODEL_NAME=rife-v4.6` 为其所拥有的模型命名。 当较早的位置有另一个 rife 时，安装说明发动机运行的是哪一个
+。 用于火炬后端的
 
-For the torch backend:
+：
 
 ```bash
 pip install "sprite-gen[torch]"           # PyTorch 2.13 or later
 sprite-gen rife install --backend torch    # the model, and a check frame through PyTorch
 ```
 
-`--backend torch` (the default where `SPRITE_GEN_RIFE_BACKEND=torch`) installs the same zip and makes
-the check frame through PyTorch on `SPRITE_GEN_RIFE_DEVICE` (name `cpu` for an image built without a
-GPU). It reads the model only, so a Linux machine the binary does not run on (ARM) is not refused. The
-backend reads the model from `SPRITE_GEN_RIFE_MODEL`, else the install root's directory of the named
-model (`rife-v4.25/` by default), never from
-beside a binary on `PATH`. PyPI's Linux wheel of PyTorch is its CUDA build (527 MB, and its CUDA
-libraries); a host that runs the backend on the CPU only installs PyTorch's CPU build first (192 MB):
+`--backend torch`（默认位置为 `SPRITE_GEN_RIFE_BACKEND=torch`）安装相同的 zip 并使
+通过 PyTorch 打开的检查框 `SPRITE_GEN_RIFE_DEVICE` （姓名 `cpu` 对于没有构建的图像
+GPU）。 它只读取模型，因此二进制文件不运行（ARM）的Linux机器不会被拒绝。 那个
+后端从`SPRITE_GEN_RIFE_MODEL`读取模型，否则将命名的安装根目录命名
+模型（默认为 `rife-v4.25/`）
+在 `PATH` 上的二进制文件旁边。 PyPi的Linux之轮PyTorch是它的CUDA构建（527 MB，它的CUDA）
+图书馆）； 在 CPU 上运行后端的主机仅安装 PyTorch 的 CPU 构建（192 MB）：
 `pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu`.
 
-### Without RIFE
+<a name="without-rife"></a>
+### 没有普遍
 
-RIFE is located only when a frame is to be made, so a smooth walk never needs it. When one is
-to be made and no RIFE is found in those three places, nothing fails by default — a walk that
-cut before RIFE existed still cuts — and nothing is left unsaid:
+Rife 仅在要制作框架时才位于，因此光滑的步行永远不需要它。 当一是
+在这三个地方没有发现，没有什么会失败的，默认情况下没有任何失败 - 一个步行
+在 Rife 存在之前切割仍然削减 - 没有任何内容是不言而喻的：
 
-| Where | Default without RIFE | Asked for by name |
+| 其中 | 默认没有 rife | 请求的名称 |
 |---|---|---|
-| `video-loop` jump repair (section 2) | `--repair auto`: a jump is cut as filmed, and each filmed ghost is given way to the clean frame beside it (its own `warning:` line). Where a jump is left, `jump_repair` reads `why`, `rife` (what was not found), `install` and `unmade` (the frames, neighbours and `off` of the group the flow search stopped at), and one `video-loop: warning:` line on stderr says the jump frame was not repaired. `applied` is false only where nothing was replaced. For the seam bridge, the wrap is cut as filmed: `jump_repair` reads `why`, `rife`, `install`, and `unmade` (the `frames`, `anchors`, and `line` of the run it stopped at). One `video-loop: warning:` line says no frame was made round the wrap and names `sprite-gen rife install`. | `--repair on`: fails with the install line |
-| `video-set` cycle alignment (section 4) | `--align-cycles auto`: the state is skipped and every loop keeps its own length; `cycle_align.<state>` reads `applied: false` with `why`, `rife`, `install`; the set report lists it under `warnings`; one `video-set: warning:` line | `video-cycle-align`: fails with the install line |
+| `video-loop` 跳跃修复（第 2 节） | `--repair auto`：跳跃按成像拍摄，并拍摄 Ghost 让位于它旁边的干净框架（它自己的 `warning:` 线）。 剩余跳跃时，`jump_repair` 读取 `why`、`rife`（未找到）、`install` 和 `unmade`（帧、 流搜索停止的组的邻居和`off`），Stderr上的一根`video-loop: warning:`线表示跳帧没有修复。 `applied` 仅在没有被替换的地方为假。 对于接缝桥，包裹按成像方式切割：`jump_repair` 读取 `why`、`rife`、`install` 和 `unmade` （它停止的运行的 `frames`、`anchors` 和 `line`）。 一条 `video-loop: warning:` 线表示包裹周围没有制作任何框架，并命名为 `sprite-gen rife install`。 | `--repair on`：安装线路失败 |
+| `video-set` 循环对齐（第 4 节） | `--align-cycles auto`：跳过状态，每个循环保持自己的长度； `cycle_align.<state>` 阅读 `applied: false` 以 `why`, `rife`, `install`; 设置报告将其列在 `warnings`; 一 `video-set: warning:` 线 | `video-cycle-align`：安装线路失败 |
 
-With `SPRITE_GEN_RIFE_BACKEND=torch`, PyTorch not installed or no model where the backend looks is RIFE
-not installed in the same way: the records' `rife` names what was missing and `install` gives the torch
-backend's line (`pip install "sprite-gen[torch]" && sprite-gen rife install --backend torch`); the
-binary is not run in its place.
+with `SPRITE_GEN_RIFE_BACKEND=torch`，pytorch未安装或没有后端的模型是rife
+没有以同样的方式安装：记录的`rife`名称 缺失和 `install` 给出了 Torch
+后端的线路 (`pip install "sprite-gen[torch]" && sprite-gen rife install --backend torch`)；
+二进制文件不在其位置运行。
 
-A RIFE that is found and then fails (a binary that cannot reach Vulkan, say) is an error in every
-mode: the install is there and broken, which a warning would hide. A jolt gate passed to a loop
-whose repair could not run (section 3) reads the loop as filmed, and its failure says the
-repair did not run.
+找到然后失败的 rife（例如无法到达 vulkan 的二进制）是每个
+模式中的错误：安装在那里并损坏，警告将隐藏。 一个跳转门通过一个回路
+，它的修复无法运行（第3节）将循环读取为拍摄，它的故障表明
+修复没有运行。
 
-RIFE reads three colour channels and no alpha. A frame is therefore interpolated as two
-images — its colour, and its coverage as a grey image — and put back together
-(`sprite_gen/video/rife.py`). Coverage below 2/255 is dropped, so no faint halo is invented
-around the body.
+RIFE 读取三个颜色通道，没有 Alpha。 因此，一个帧被插值为两个
+图像——它的颜色和作为灰色图像的覆盖范围——并将
+(`sprite_gen/video/rife.py`) 放在一起。 低于2/255的覆盖范围，因此在身体周围没有发明
+的微弱光环。
 
-The two images are two runs of the flow, and where the picture is hard to follow — two legs
-passing each other — they do not agree: the coverage says body where the colour run still
-carries what lay around the body. Until 2.24 the colour was premultiplied over black, so that
-disagreement came out as a black smear between the legs. The colour image now holds the
-body's own colour around the body (`rife.bleed`): the colour from 0.8 % of the body's height
-inside its solid edge — past a drawn outline — pushed out over the transparent area, coarse to
-fine. A disagreement then reads as the body's fill. Where the frame has coverage its colour is
-its own, outline included, and it is taken from the colour run as it comes out (no division by
-the coverage). A limb RIFE cannot follow at all still comes out pale and soft, never black;
-and where two drawings are too far apart for the flow — legs crossing a long way, as a clip
-drawn on twos gives between its drawings — the legs come out as one shape of fill with no
-outline between them or around them. `rife.smear` measures all three, and a set alignment takes
-the nearer source frame where a made frame melted (section 4).
+两个图像是两个流的流，图片很难跟随 - 两条腿
+互相传递 - 他们不同意：覆盖物说主体在哪里运行
+携带什么 躺在身体周围。 直到 2.24 颜色被预先乘以黑色，因此
+的分歧以黑色涂抹的方式出现在两腿之间。 彩色图像现在持有
+身体周围的身体颜色（`rife.bleed`）：来自0.8的身体高度百分比的颜色
+在其坚实的边缘——经过一个绘制的轮廓——在透明区域上方推出，粗到
+好。 然后，分歧读作身体的填充物。 框架有覆盖的地方，它的颜色是
+它自己的，包括轮廓，它取自它出来时的颜色运行（没有划分
+覆盖率）。 一个四肢流淌的肢体根本无法跟随，仍然是苍白柔软的，从不黑色；
+两幅画的距离太远而无法流动——腿越过很长的路，就像一个夹子
+画成二人之间的图纸之间 - 腿作为一种填充形状的填充物
+在它们之间或它们周围概述。 `rife.smear` 测量所有三个，并且设置对齐
+更近的源框架，使制造的框架熔化（第 4 节）。
 
-### Runs started together
+<a name="runs-started-together"></a>
+### 一起跑步
 
-`rife-ncnn-vulkan` is an external binary called once per run. A made frame is two runs (its colour and its
-coverage), and a read is 2 + 32 runs. On a GPU, process startup accounts for most of each run: on an Apple
-M4 Max a run at 640 x 896 spends about 0.3 s starting the binary while each further frame in the binary's
-folder mode costs about 0.03 s, and on an Apple M1 Max a single call measured 0.33 s at 128 x 128 and 0.37 s
+`rife-ncnn-vulkan` 是每次运行一次调用的外部二进制文件。 一个制作的框架是两次运行（它的颜色和它的颜色
+覆盖率），读取是 2 + 32 运行。 在 GPU 上，进程启动占大部分运行的大部分：在 Apple 上
+M4 Max A 运行在 640 x 896 左右 0.3 s 启动二进制文件，同时在二进制的每个进一步帧中
+文件夹模式成本约为 0.03 S，在 Apple M1 Max 上测量 0.33 128 x 128 和 0.37 s
 at 640 x 896.
 
-`rife.Binary` now starts the runs a frame or a read requests up to `rife.RUNS_AT_ONCE = 2` at a time
-(`rife.runs`, `rife.runs_at_once`), capped by the CPUs the process may use. Each run uses its own temporary
-folder and executes the exact command it did when run alone, so its output bytes are unchanged. Two is the
-cap because two runs cover a single frame; starting more would only launch a read's passes sooner, and on a
-GPU-less machine (Mesa's llvmpipe software Vulkan) every run already takes all the cores.
+`rife.Binary` 现在开始运行一个帧或一个读取请求 `rife.RUNS_AT_ONCE = 2` 一次
+(`rife.runs`, `rife.runs_at_once`），由进程可能使用的CPU封顶。 每次运行都使用自己的临时
+文件夹，并执行其单独运行时执行的确切命令，因此其输出字节不变。 两个是
+盖，因为两个运行覆盖了单帧； 开始更多只会更快地启动读取的通行证，并且在
+无 GPU 机器（Mesa 的 LLVMipe 软件 Vulkan）上，每次运行都已经占用了所有核心。
 
-The binary's folder mode is not used. It pairs each image in the folder with the next and spaces their
-fractions evenly along the folder, so any pair after the first does not get the requested fraction to the
-last bit, and the pairs between are generated too. The number of RIFE runs per cut is unchanged, and the
-torch backend (`SPRITE_GEN_RIFE_BACKEND=torch`), which loads once and runs in the process, is unchanged.
+不使用二进制的文件夹模式。 它将文件夹中的每个图像与下一个图像配对，并将它们的
+分数沿文件夹均匀地隔开，因此第一个之后的任何一对都不会将请求的分数发送到
+的最后一位，并且它们之间的对也被生成。 每次切割的 rife 运行次数不变，加载一次并在此过程中运行的
+火炬后端（`SPRITE_GEN_RIFE_BACKEND=torch`)，加载一次并在过程中运行，保持不变。
 
-`tests/video/test_rife_runs_at_once.py` checks with the real binary that a frame `Rife` makes with two runs
-started together is byte for byte the frame `rife.between` makes one run after another at `t = 0.25` and
-`0.6`. On an Apple M1 Max, wall time spent making the 233 frames (466 RIFE runs) of the public `knight-walk`
-cut at 60 fps dropped from 210 s to 121 s.
+`tests/video/test_rife_runs_at_once.py` 用两个运行的帧 `Rife` 进行检查
+是字节 for byte 帧 `rife.between` 在 `t = 0.25` 和
+`0.6`。 在 Apple M1 Max 上，Wall 花费的 233 帧（466 次运行）的公众 `knight-walk`
+切割速度从 210 秒下降到 121 S。
 
-### Layers left out
+<a name="layers-left-out"></a>
+### 层遗漏
 
-A Vulkan loader loads every implicit layer installed on a machine into each Vulkan process it starts: overlays (ReShade, the Steam overlay), capture hooks (OBS's Vulkan capture hook) and shader recorders (Steam's Fossilize). None is part of a RIFE frame, yet their cost is paid on every run because `rife-ncnn-vulkan` starts a new process per run. On a Windows desktop with an NVIDIA GeForce RTX 3060 (driver 617.14, Vulkan loader 1.4.341, elevated process, those four layers registered), one run at 640 x 896 (same at 128 x 128) took 2.35 s: 0.013 s process start, 0.24 s Vulkan instance, about 0.87 s device, model and pipelines (frame written at 1.15 s; compute about 0.024 s per frame in folder runs of 1, 4 and 16 frames) and 1.2 s from frame written to exit. Setting only ReShade's disable variable dropped a run to 1.16 s with the same GPU line and frame sha256; leaving out only OBS's hook changed nothing measurable.
+A Vulkan 加载器将机器上安装的每个隐式层加载到它启动的每个 Vulkan 过程中：覆盖（重影，蒸汽覆盖），捕获钩子 （OBS 的 Vulkan 捕捉钩）和着色器记录器（Steam 的化石）。 没有一个是 rife 框架的一部分，但它们的成本是每次运行都支付的，因为 `rife-ncnn-vulkan` 每次运行都会启动一个新进程。 在带有 NVIDIA GeForce RTX 3060 的 Windows 桌面上（驱动程序 617.14、Vulkan 装载机 1.4.341、高架流程、这四层注册），一台以 640 x 896 运行 （同样在 128 x 128）采取了 2.35 S：0.013 S 进程启动，0.24 S Vulkan 实例，关于 0.87 S 器件、型号和管道（在 1.15 上写入的帧；计算 1、4 和 16 帧的文件夹运行中的每帧 0.024 的大小）和 1.2 从写入到退出的帧。 仅设置 reshade 的 disable 变量将运行与相同的 GPU 线和帧 SHA256 放到 1.16 中； 只省略 OBS 的钩子没有改变任何可衡量的东西。
 
-`rife.binary_env()` builds the environment for every `rife-ncnn-vulkan` run (all runs go through `rife._call`). It now:
+`rife.binary_env()` 为每次 `rife-ncnn-vulkan` 运行构建环境（所有运行都经过 `rife._call`）。 现在：
 
-- sets `VK_LOADER_LAYERS_DISABLE=~implicit~` and `VK_LOADER_LAYERS_ALLOW=*device_select*,*optimus*,*switchable_graphics*` so the loader leaves out implicit layers while keeping GPU-choosing layers (Mesa's device select, NVIDIA's Optimus, AMD's switchable graphics; `rife.GPU_CHOOSING_LAYERS`) on the same GPU;
-- on Windows, reads (without modifying) the implicit layer manifests under `SOFTWARE\Khronos\Vulkan\ImplicitLayers` for machine and user (`rife.registered_implicit_layers`) and sets each non-GPU-choosing layer's `disable_environment` variable in the child environment only (`rife.implicit_layers_left_out`, `rife.layers_left_out`), keeping any value the caller already set (about 0.8 ms per run).
+- 设置 `VK_LOADER_LAYERS_DISABLE=~implicit~` 和 `VK_LOADER_LAYERS_ALLOW=*device_select*,*optimus*,*switchable_graphics*`，因此加载器在保留 GPU 选择层的同时保留了隐式层（Mesa 的设备选择，Nvidia 的 Optimus， AMD 的可切换图形；`rife.GPU_CHOOSING_LAYERS`）在同一 GPU 上；
+- 在 Windows 上，读取（不修改）的 `SOFTWARE\Khronos\Vulkan\ImplicitLayers` 下的隐式层为机器和用户（`rife.registered_implicit_layers`），设置每个非 GPU 选择层的 `disable_environment` 仅在子环境中的变量（`rife.implicit_layers_left_out`，`rife.layers_left_out`），保持调用者已经设置的任何值（大约每次运行0.8 ms）。
 
-The Windows step is needed because the Windows loader ignores `VK_LOADER_LAYERS_*` in an elevated process (an administrator shell or ssh session), whereas every loader version reads a layer's `disable_environment` variable in every process. Driver-registered layers (`VK_LAYER_NV_optimus`, `VK_LAYER_NV_present`) are not under that key and stay in. Loaders older than 1.3.234 (1.3.262 for the allow list) ignore `VK_LOADER_LAYERS_*` and run as before; on macOS, the binary links MoltenVK directly with no loader. A caller setting `VK_LOADER_LAYERS_DISABLE` itself keeps its choice (an empty value keeps every layer in) and no layer's own variable is set; there is no other option to turn this off. On its first frame or read, a `rife.Binary` prints one stderr line naming the layers left out by their own variables (plus one for any unreadable manifests), and nothing when none is set.
+需要 Windows 步骤，因为 Windows 加载器会忽略 `VK_LOADER_LAYERS_*` 在提升的进程中（管理员 shell 或 SSH 会话），而每个加载程序版本都读取层的 `disable_environment` 每个过程中的变量。 驱动程序注册的层（`VK_LAYER_NV_optimus`, `VK_LAYER_NV_present`) 不在该键下并留在。 1.3.234 (1.3.262 对于允许列表）忽略 `VK_LOADER_LAYERS_*` 像以前一样运行； 在 macOS 上，二进制文件直接链接 moltenvk 与没有加载器。 呼叫者设置 `VK_LOADER_LAYERS_DISABLE` 本身保留其选择（空值保留每个层），并且没有设置层自己的变量； 没有其他选项可以关闭它。 在其第一帧或读取中， `rife.Binary` 打印一个 STDERR 行，命名由它们自己的变量遗漏的层（加上任何不可读的清单），而在没有设置时没有任何内容。
 
-On that desktop, the loader log dropped from `VK_LAYER_NV_optimus`, `VK_LAYER_NV_present`, `VK_LAYER_OBS_HOOK` and `VK_LAYER_reshade` to only the two NVIDIA layers. Across six alternated runs each at 640 x 896 under load, median time fell from 2.47 s to 1.31 s with the same GPU line and frame sha256 across all 12 runs. On the public `knight-walk` cut from 24 to 60 fps (232 frames, 464 runs, two at a time), RIFE frame-making wall time per frame fell from 3.33 s to 2.03 s (about 39% less). On an Apple M1 Max, the cut was unchanged (178.9 s before, 181.5 s after; 104.2 s and 105.7 s frame-making). `tests/video/test_rife_loader_layers.py` checks the environment, manifest reading, stderr lines and, with the real binary, byte-for-byte identical frames at `t = 0.25` and `0.6` with the same GPU lines.
+在该桌面上，加载器日志从 `VK_LAYER_NV_optimus`、`VK_LAYER_NV_present`、`VK_LAYER_OBS_HOOK` 和 `VK_LAYER_reshade` 到仅两个 NVIDIA 层次。 在640 x 896的负载下，在640 x 896下的6个交替运行中，在所有12个运行中，具有相同GPU线和帧SHA256的2.47 S 的中值时间下降到1.31 S。 在公共 `knight-walk` 上从 24 到 60 fps（232 帧，464 次运行，一次两次），每帧的 rife 帧制作墙时间从 3.33 下降到 2.03 S（减少约 39%）。 在 Apple M1 Max 上，切割不变（178.9 S 之前，181.5 S 后；104.2 S 和 105.7 S 帧制作）。 `tests/video/test_rife_loader_layers.py` 在 `t = 0.25` 和 `0.6` 中检查环境、清单读取、STDERR 线以及与真实的二进制、字节对字节对字节的相同帧。
 
-Every run still starts the binary anew (about 0.24 s Vulkan instance and 0.87 s device, model and pipelines against about 0.024 s of compute per frame); only a persistent process would remove that, which this change does not do.
+每次运行仍会重新启动二进制文件（关于 0.24 s vulkan 实例和 0.87 s 设备、模型和管道，针对大约 0.024 每帧计算）； 只有持久的进程会删除它，而这种变化不会这样做。
 
-### Where — measured 2026-10-03
+<a name="where--measured-2026-10-03"></a>
+### 其中 — 测量 2026-10-03
 
-One real pair: two frames of a Lite side walk two apart (545 x 544, premultiplied), the frame
-between them as the truth. Time per RIFE call, wall clock, process start included.
+一对：一对一对：两帧单人行走 二分开（545 x 544，预乘），框架
+作为他们之间的真相。 包括每个 rife 呼叫、挂钟、过程启动的时间。
 
-| Where | How | Time per call | Mean abs error vs the true middle frame |
+| 其中 | 每次调用 | 时间 | 平均 ABS 误差与真实中帧 |
 |---|---|---|---|
-| Local Mac, M4 Max | Apple GPU through MoltenVK (`-g` auto) | 0.33–0.41 s | 3.32 (the frame either side: 7.77) |
-| Local Mac, M4 Max | ncnn CPU path (`-g -1`) | 0.28–0.39 s | **39.3 — wrong output** |
-| Modal, Linux, default reservation (as `run_job`) | Mesa llvmpipe software Vulkan (`-g` auto) | 2.8–3.0 s (first call 6.9 s) | 3.32 |
-| Modal, Linux, `cpu=2` | llvmpipe | 1.6–3.0 s over two runs (first 4.3–7.4 s) | 3.32 |
-| Modal, Linux, `cpu=8` | llvmpipe | 2.7 s (first 6.6 s) | 3.32 |
-| Modal, Linux, `cpu=2` | ncnn CPU path (`-g -1`) | 0.72–0.85 s | **39.3 — wrong output** |
-| Modal, T4 GPU | — | not run: the workspace has no payment method for GPU functions | — |
+| 本地MAC，M4 MAX | Apple GPU 通过MoltenVK（`-g`自动） | 0.33–0.41 S | 3.32（两侧帧：7.77） |
+| 本地 mac, m4 max | ncnn CPU 路径 (`-g -1`) | 0.28–0.39 s | **39.3 — 输出错误** |
+| 模态，Linux，默认预留（AS `run_job`） | Mesa LLVMPipe 软件 Vulkan (`-g` 自动) | 2.8–3.0 6.9 S) | 3.32 |
+| 模态，Linux， `cpu=2` | llvmpipe | 1.6–3.0 两次运行（首次 4.3–7.4 S) | 3.32 |
+| 模态、Linux、`cpu=8` | LLVMPIPE | 2.7 6.6 S) | 3.32 |
+| 模态, linux, `cpu=2` | NCNN CPU 路径 (`-g -1`) | 0.72–0.85 s | **39.3 — 输出错误** |
+| 模态，T4 GPU | — | NOT 运行：工作区没有 GPU 功能的支付方式 | — |
 
 Read:
 
-- **llvmpipe gives the same frame as the Apple GPU**, to the third decimal of the error. It is
-  the CPU route on Linux. The binary's own CPU path (`-g -1`) is fast and wrong on both
-  platforms with this model; the engine never passes it.
-- The first call in a fresh container compiles llvmpipe's shaders (4–7 s); later calls in the
-  same container do not.
-- More cores barely help (8 cores: 2.7 s against 2.8–3.0 s), so the default reservation is
-  the right size.
+- **LLVMPipe 提供与 Apple 相同的框架 GPU**，到第三个小数的误差。 它是 Linux 上的 CPU 路由
+  Linux 上的 CPU 路由。 二进制自己的CPU路径（`-g -1`) 两者都快速和错误
+  具有此模型的平台； 发动机永远不会通过它。
+- 新鲜容器中的第一个调用编译 llvmpipe 的着色器（4-7 秒）； 稍后在
+  中调用相同的容器没有。
+- 更多内核几乎没有帮助（8 个内核：2.7 s 对 2.8–3.0 s），所以默认的保留是
+  尺寸合适。
 
-### Which setting — measured 2026-10-15
+<a name="which-setting--measured-2026-10-15"></a>
+### 设置 — 测量 2026-10-15
 
-What there is to choose (read 2026-10-15):
+可选择的内容（阅读 2026-10-15）：
 
-| Source | Newest | What it offers |
+| 源 | 最新 | 提供什么 |
 |---|---|---|
-| [nihui/rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan/releases) | release 20221029, 3.14.0's and before | models up to `rife-v4.6`; `-x`, spatial test-time augmentation (the pair run as its eight flips and transposes, the results averaged); `-z`, temporal (the pair run both ways in time as well); `-u`, a mode for 4K frames |
-| [TNTwise/rife-ncnn-vulkan](https://github.com/TNTwise/rife-ncnn-vulkan/releases) (a fork) | release 20250112 (an 830 MB zip), the one above since 2026-11-01 | adds `rife-v4.25`, `rife-v4.25-lite` and `rife-v4.26` (and `-v4.25-heavy`, `-v4.26-large`, which Practical-RIFE does not list); its README marks `-x` and `-z` "deprecated with rife-v4.25" |
-| [hzwer/Practical-RIFE](https://github.com/hzwer/Practical-RIFE) (the weights) | 4.26 (2024-09-21) and 4.25.lite (2024-10-20); no model since | "recommended to choose 4.25 by default for most scenes" |
+| [nihui/rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan/releases) | 发布 20221029, 3.14.0 在 | 型号之前，高达 `rife-v4.6`； `-x`，空间测试时间增强（该对在其八次翻转和转置时运行，结果平均）； `-z`，时间（该对也按时间双向运行）； `-u`，4K 帧的模式 |
+| [TNTwise/rife-ncnn-vulkan](https://github.com/TNTwise/rife-ncnn-vulkan/releases)（A叉） | 发布 20250112（830 MB） zip），自2026-11-01以来，| 上一增加`rife-v4.25`、`rife-v4.25-lite`和`rife-v4.26`（和 `-v4.25-heavy`，`-v4.26-large`，实用性不列出）； 其自述标记为`-x`和`-z`“已弃用-v4.25” |
+| [hzwer/Practical-RIFE](https://github.com/hzwer/Practical-RIFE)（权重） | 4.26 (2024-09-21) 和 4.25.lite (2024-10-20)； | 没有模型“建议对大多数场景默认选择4.25” |
 
-Chosen then, and still how `rife-v4.6` runs: **`rife-v4.6` with `-x -z`**: the pair is run as its eight
-flips and transposes and both ways in time, and the results are averaged, so a frame made from a to b is
-the one made from b to a. The fork's models were not used until `rife-v4.25` was measured on real cuts
-([Which model](#which-model--measured-2026-11-01) below).
+然后选择`rife-v4.6`如何运行：**`rife-v4.6`与`-x -z`**：该对作为其八个运行
+翻转和转置以及时间上的两种方式，结果是平均的，因此从 A 到 B 的帧是
+一是从B到A。 直到 `rife-v4.25` 测量实际切割时才使用叉子的模型
+（[ 哪个型号](#which-model--measured-2026-11-01)）。
 
-What each setting makes of the synthetic pairs of `tests/video/test_rife.py`: every setting through
-the engine's own `rife.between`, named by `SPRITE_GEN_RIFE_TTA`, read with its own measures
-(`rife.smear`, `rife.ghost`, `interpolation_quality.faults`), on a Radeon Pro 570 (an Apple M4 Max
-gives the same within three percentage points):
+每个设置对 `tests/video/test_rife.py` 的合成对的构成：每一个设置
+引擎自己的 `rife.between`，由 命名 `SPRITE_GEN_RIFE_TTA`，以自己的措施阅读
+（`rife.smear`，`rife.ghost`，`interpolation_quality.faults`），在 Radeon Pro 570（苹果 M4 MAX）上
+在三个百分点内给出相同的值）：
 
-| `rife-v4.6` with | legs crossing far (`_walker` 20/−20 and −5/5, t 0.5): outline lost a→b, b→a; ghost | a short step (10/−10 and 4/−4, t 0.5): outline lost, worse way | legs walking through each other (`_legs`): dark added at t 0.25 / 0.5 / 0.75 |
+| `rife-v4.6` 带| 腿交叉（`_walker` 20/−20 和−5/5，T 0.5）：大纲丢失 A→B，B→A； Ghost | 一小步（10/−10 和 4/−4，T 0.5）：轮廓丢失，更糟糕的方式 | 双腿相互行走 (`_legs`)：在 T 0.25 / 0.5 / 0.75 |
 |---|---|---|---|
-| nothing | 29 %, 24 %; 0.0096 a→b (a ghost) | 3.6 % | −1.0 / −2.0 / −0.9 % |
-| `-x` | 28 %, 25 %; none | **5.3 %** (over the 5 % bar) | −2.6 / −2.3 / +1.4 % |
-| `-z` | 29 %, the same both ways; 0.021 (a ghost) | 4.0 % | −1.4 / −2.6 / +0.4 % |
-| **`-x -z`** | **26 %, the same both ways; none** | **1.7 %** | +1.3 / −2.2 / +2.1 % |
+| 无 | 29 %, 24 %; 0.0096 A→B (A 鬼) | 3.6 % | −1.0 / −2.0 / −0.9 % |
+| `-x` | 28 %, 25 %; 无 | **5.3 %**（超过 5% 条） | −2.6 / −2.3 / +1.4 % |
+| `-z` | 29 %，双向相同； 0.021 (A Ghost) | 4.0 % | −1.4 / −2.6 / +0.4 % |
+| **`-x -z`** | **26 %，双向相同； 非E** | **1.7 %** | +1.3 / −2.2 / +2.1 % |
 
-Only `-x -z` makes the frame between legs that cross far the same both ways and leaves no ghost
-there, and it loses the least of a short step's outline: `-x` alone is not symmetric and loses 5.3 %
-of the short step's outline one way, over the 5 % bar, and `-z` alone leaves a ghost band where legs
-cross far. Where the legs cross (t 0.5) none adds dark. Either side, the flips keep the near leg's
-outline whole over the far one — a line each neighbour draws in another place, not the black fill
-2.24 left (6 % of the body at t 0.5, `test_real_rife_between_crossing_legs_adds_no_black`).
+只有 `-x -z` 两条腿之间的框架，两条路交叉，没有幽灵
+，它失去了短步轮廓中的最小值：单独的 `-x` 不是对称的，失去了 5.3 %
+短步轮廓的一个方式，超过 5% bar，而 `-z` 仅在腿
+交叉的地方留下了一条幽灵带。 其中双腿交叉 (t 0.5) 无添加暗。 两侧，翻转保持近腿的
+轮廓在远处的整个轮廓 - 每个邻居在另一个地方绘制的一条线，而不是黑色填充
+2.24 左侧（身体的 6% 在 t 0.5 处，`test_real_rife_between_crossing_legs_adds_no_black`）。
 
-Time per frame made (two calls, wall clock, process start included; the CPU seconds, all cores,
-after it), on the walker of those pairs — legs crossing far and the short step, t 0.5 — drawn
-280 × 520, and drawn 520 × 900 on a 960 × 960 frame (the size of a 720p clip's frame):
+每帧的时间（包括两个通话、挂钟、进程启动；CPU 秒数，所有内核，
+），在这些对的步行者上 — 腿交叉和短步，t 0.5 — 绘制
+280 × 520，在 960 × 960 帧上绘制 520 × 900（720p 夹子的大小 帧）：
 
-| `rife-v4.6` with | Mac M4 Max, GPU, 280 × 520 / 960 × 960 | Modal `cpu=2` (`run_job`), 280 × 520 | Modal `cpu=2`, 960 × 960 | Modal default request (`run_align`), 960 × 960 |
+| `rife-v4.6`带| MAC M4 Max, GPU, 280 × 520 / 960 × 960 | 模态 `cpu=2` (`run_job`), 280 × 520 | 模态 `cpu=2`, 960 × 960 | 模态默认请求 (`run_align`), 960 × 960 |
 |---|---|---|---|---|
-| nothing | 0.64 / 1.06 s | 2.2–3.7 s (8–24 CPU s) | 4.3–6.2 s (32–46) | 4.6–4.8 s (33–35) |
+| 无 | 0.64 / 1.06 S | 2.2–3.7 S (8–24 CPU) | 4.3–6.2 S (32–46) | 4.6–4.8 S (33–35) |
 | `-x` | 0.70 / 1.29 s | 7.1–15.8 s (59–184) | 22.7–31.4 s (296–436) | 26.3–26.5 s (327–328) |
 | `-z` | 0.65 / 1.08 s | 2.7–5.4 s (17–47) | 7.3–10.3 s (76–111) | 8.0–8.5 s (80–84) |
 | **`-x -z`** | **0.76 / 1.59 s** | **11.7–29.8 s (120–366)** | **44.0–60.5 s (596–874)** | **49.2–50.6 s (635–650)** |
 
-On the Mac's GPU the augmentation adds a tenth of a second a frame at 280 × 520 and half a second at
-960 × 960: the process start is most of a call. On Modal's CPU it is 15 to 19 times the plain call's
-CPU. Each Modal range is two runs, and hosts differ: the same 280 × 520 frame took 11.7 s on one and
-29.8 s on the other. llvmpipe gives the Mac's frame there as before (a mean difference of 0.006 to
-0.76 of 255 a byte, every setting; the outline reading within two percentage points). The first
-frame in a container takes longer (llvmpipe compiles its shaders). One call is stopped at 600 s
-(`rife.CALL_TIMEOUT_SECONDS`) and reported as a RIFE that failed.
+Mac 的 GPU 增强功能在
+960 × 960 处增加了 280 × 520 和半秒的每帧的十分之一秒：过程开始是大部分的呼叫。 在 Modal 的 CPU 上，它是普通调用的
+CPU 的 15 到 19 倍。 每个模态范围是两次运行，主机不同：相同的 280 × 520 帧采用 11.7 S 和
+29.8 S。 llvmpipe 像以前一样给mac的帧（0.006到
+0.76 255 A 字节，每个设置； 大纲读数在两个百分点内）。 容器中的第一个
+帧需要更长的时间（LLVMPipe 编译其着色器）。 在 600 S
+(`rife.CALL_TIMEOUT_SECONDS`) 中停止一个呼叫，并报告为失败的 RIFE。
 
-### Which model — measured 2026-11-01
+<a name="which-model--measured-2026-11-01"></a>
+### 哪个型号 — 测量 2026-11-01
 
-Chosen: **`rife-v4.25`, padded to 128, with no augmentation**, through TNTwise's 20250112 binary, the
-model Practical-RIFE recommends "by default for most scenes". It was chosen on five loop cuts filled
-24 → 60 fps by `held_fill.upsample` (section 7), each read for the poses that come out
-(`held_fill.reading`): three public cuts drawn with thick lines, kept as `tests/fixtures/rife-cuts`
-(`tests/video/test_rife_cuts.py`), and two drawn with thin lines, which are private and measured outside
-this repository. On the public three, through the binary on an Apple M4 Max GPU and through
-Practical-RIFE 4.25's own code in PyTorch (its published float32 weights, on the same GPU), each padded
+选择：**`rife-v4.25`，填充到 128，没有 增强型**，通过TNTWISE的20250112二进制，
+模型实用型“默认情况下大多数场景”推荐。 它是在五个环形切割填充的
+24 → 60 fps by `held_fill.upsample`（第 7 节），每个读出的姿势都读取
+(`held_fill.reading`)： 三个用粗线绘制的公共切割，保留为 `tests/fixtures/rife-cuts`
+(`tests/video/test_rife_cuts.py`)，两个用细线绘制，它们是私有的，在
+之外测量。 对公众三，通过一个苹果M4 Max GPU上的二进制文件，并通过
+实用化的4.25在PyTorch中自己的代码（在同一个GPU上发布的float32权重，在同一个gpu上）
 to 128:
 
-| Cut (frames filled, 24 → 60 fps) | `rife-v4.6`, `-x -z`: poses, frames taken | `rife-v4.25`, binary: poses, taken | `rife-v4.25`, PyTorch: poses, taken |
+| 切割（帧填充，24 → 60 fps） | `rife-v4.6`，`-x -z`： 姿势，拍摄帧 | `rife-v4.25`，二进制：姿势，采取 | `rife-v4.25`，PyTorch：姿势，采取 |
 |---|---|---|---|
-| knight's walk (26 frames, 65 cells) | 42, 17 | **40**, 15 | 41, 16 |
-| Pip's run (26 frames, 65 cells) | 40, 20 | **39**, 19 | 39, 19 |
-| Pip's jump (29 frames, 72 cells) | 67, 52 | **67**, 53 | 67, 53 |
+| 骑士步行（26 帧，65 个单元） | 42, 17 | **40**, 15 | 41, 16 |
+| PIP 的运行（26 帧，65 个单元） | 40, 20 | **39**, 19 | 39, 19 |
+| PIP的跳跃（29帧，72个单元） | 67, 52 | **67**, 53 | 67, 53 |
 
-- **The binary and PyTorch take the same frames** on Pip's run and Pip's jump. On the knight's walk
-  PyTorch takes one more, cell 6 at t 0.2, a frame on the bar (below, "Known limits"). The tests hold the
-  binary's numbers: the knight's walk at least 40, Pip's run and jump within one of 39 and 67, and Pip's
-  jump the very frames PyTorch took.
-- **Padded to 128, not 64.** The binary pads `rife-v4.25` only to 64 itself; handed Pip's jump so, it took
-  64 poses from 48 frames. Padded to 128 by the engine, as Practical-RIFE pads it at scale 1, it takes 67
-  from 53, PyTorch's. `rife-v4.6` is handed each image as before, and its frames do not change.
-- **The feet hold.** Where a planted pair's feet stand still, the frame made between them was dragged
-  2 px sideways and 2 px up over the feet band, and read by `held_fill.still_kept`'s windows: on the
-  knight's walk (88 such frames) and Pip's jump (91) every one the windows caught for `rife-v4.6` they
-  catch for `rife-v4.25` (knight's walk 43 sideways and 77 up, Pip's jump 86 and 42, both models alike);
-  Pip's run has no still feet to drag.
-- **`rife-v4.6` is 3.14.0's to the byte.** This binary with `-x -z` made 20221029's frames on all three
-  cuts, every cell; a cut with no held cell runs no RIFE and is the same bytes whichever model is named
+- ** 二进制和 pytorch 在 pip 的运行和 pip 的跳转上采用相同的帧**。 在骑士步行
+  pytorch 再需要一个，单元格 6 在 t 0.2，一个帧上的一个帧（下方，“已知的限制”）。 测试持有
+  二进制数：骑士的行走至少 40 次，Pip 的跑步和跳跃范围在 39 和 67 之一内，以及 Pip 的
+  跳转非常帧 PyTorch 拿了。
+- **padded to 128，不是 64.** 二进制键盘 `rife-v4.25` 本身只有 64 个； 递给Pip的跳跃，从48帧中花费了
+  64个姿势。 由发动机填充到 128，因为实用性很高的 1 级垫圈，它需要 67
+  来自 53, Pytorch's。 `rife-v4.6` 像以前一样递交每张图像，其帧不变。
+- **the feet hold.** 一对种植的双脚静止，它们之间的框架被拖动
+  2 px 和 2 px 在脚带上，并由 `held_fill.still_kept` 的窗口读取：在
+  Knight's Walk（88 帧）和 Pip 的跳跃（91）中，每一个窗口捕获的窗口 `rife-v4.6` 他们
+  捕获 `rife-v4.25`（Knight's Walk 43 侧向和 77 向上，Pip's Jump 86 和 42，两种型号都一样）；
+  PIP 的跑动没有静止的脚要拖动。
+- **`rife-v4.6` 是 3.14.0 到 byte.** 用 `-x -z` 制作的二进制文件 20221029 在所有三个
+  切割，每个单元； 无保留单元的切割不分裂和字节是相同的字节，无论哪个型号命名为
   (`test_a_cut_with_no_held_cell_runs_no_rife_and_is_the_same_bytes_whichever_model`).
 
-Time: a cut took 5 to 7 minutes of the binary on the Apple GPU with `rife-v4.25` (300 to 400 s of RIFE,
-225 to 275 frames tried). On the synthetic pairs of `tests/video/test_rife.py`, where legs walk through
-each other (`_legs`), `rife-v4.25` adds dark of +0.4, +0.4 and +1.8 % at t 0.25, 0.5 and 0.75, against
-`rife-v4.6`'s +1.3, −2.2 and +2.1 %: under the 3 % bound either way, though where the legs cross (t 0.5)
-it adds a little where `rife-v4.6` adds none.
+时间：使用 `rife-v4.25` 的 Apple GPU 上的二进制切割需要 5 到 7 分钟的二进制文件（300 到 400） s of rife,
+225 到 275 帧尝试）。 在 `tests/video/test_rife.py` 的合成对上，腿穿过
+(`_legs`)，`rife-v4.25` 增加了 +0.4 的暗度， +0.4 和 +1.8 % 在 T 0.25、0.5 和 0.75 时，针对
+`rife-v4.6` 的 +1.3, −2.2 和 +2.1 %: 在 3% 下限的情况下，尽管腿交叉 (T 0.5)
+它在 `rife-v4.6` 添加 NONE 的地方增加了一点。
 
-#### Known limits
+<a name="known-limits"></a>
+#### 已知限制
 
-- **The knight's walk takes two poses fewer than with `rife-v4.6`** (40 against 42). Cells 2, 34 and 36,
-  which `rife-v4.6` filled, are refused for `rife-v4.25` by the binary and by Practical-RIFE's PyTorch
-  alike. Cell 6, asked at t 0.4, is refused by the binary: its frames at t 0.25 to 0.55 by the outline and
-  ghost readings (with contact or a doubled limb), and its frame at t 0.2, which no fault refuses, because
-  made off its time its ghost band reads 0.00602 in its worst window, over `align.RETIME_WINDOW_MAX`
-  (0.006). Practical-RIFE's own PyTorch read it under the bar and took it; the torch backend, on the
-  binary's float16 weights, reads 0.00602 too. A thick line that sits on a bar tips one way or the other
-  with the weights and arithmetic that make the frame: a threshold that wobbles, left to the plan that next
-  tunes the judge.
-- On small synthetic sprites `rife-v4.25` sometimes makes the frame between held cells show a neighbour's
-  picture again; it is refused (`held`), tried at another time and the cells kept as filmed, with a
-  warning (the once-return punch of `tests/video/test_play.py`, the application's walk of
+- **骑士的步行比与 `rife-v4.6`** （40 对 42）。 2、34和36单元格，
+  哪 `rife-v4.6` 填满，被拒绝 `rife-v4.25` 由二进制和实用性的 PyTorch
+  同样。 单元格 6，在 t 0.4 询问，被二进制拒绝：它的帧在 t 0.25 到 0.55 的大纲和
+  幽灵读数（带有联系人或 双肢）和它的帧在 t 0.2，它没有故障拒绝，因为
+  取消了它的时间，它的幽灵带在最糟糕的窗口中读取了 0.00602 `align.RETIME_WINDOW_MAX`
+  (0.006)。 Practical-Rife 自己的 PyTorch 在酒吧下阅读并拿走了它； 火炬后端在
+  二进制的 float16 权重上，也读取 0.00602。 一条粗线位于酒吧上，以一种方式或其他
+  与构成框架的权重和算术进行：一个摆动的阈值，留给下一个
+  调谐法官的计划。
+- 小合成精灵 `rife-v4.25` 有时使固定单元之间的帧再次显示邻居的
+  图片； 它被拒绝（`held`），在另一个时间尝试，细胞保持成膜，使用
+  警告（`tests/video/test_play.py` 的一次回归冲击力，
   `tests/video/test_ghost_given_way.py`).
-- Where a tail swings across a hand (`tests/video/test_loop_overlap.py`'s third walker), `rife-v4.25`'s
-  frame at weight 0.7 keeps the hand whole but fades the tail over the legs, and no reading refuses that
-  (section 2, "A part torn").
-- `rife-v4.25` takes no augmentation, so a frame from a to b is not the frame from b to a.
+- 的应用程序行走，其中尾部摆动（`tests/video/test_loop_overlap.py` 的第三个） walker), `rife-v4.25` 的
+  框架重量 0.7 保持手完整但在腿上淡化尾巴，没有读数拒绝
+  （部分） 2、“A部分撕裂”）.
+- `rife-v4.25` 不需要增强，因此A 到B 的帧不是从B 到A 的帧。
 
 ### Decision
 
-**RIFE runs where the engine runs.** On a Mac that is the Apple GPU. In the app it is the
-Modal job container itself, on CPU through llvmpipe — no GPU function and no second service:
+**rife 在引擎运行的地方运行。** 在作为 Apple GPU 的 Mac 上. 在应用程序中，它是
+模态作业容器本身，通过 llvmpipe 在 CPU 上 — 否 GPU 功能和无第二服务：
 
 ```
 apt_install("libvulkan1", "mesa-vulkan-drivers")    # the Vulkan loader + llvmpipe
@@ -451,684 +459,689 @@ unzip -q /tmp/rife.zip 'ubuntu/rife-ncnn-vulkan' 'ubuntu/rife-v4.25/*' 'ubuntu/r
 chmod +x /opt/rife/ubuntu/rife-ncnn-vulkan && ln -s /opt/rife/ubuntu/rife-ncnn-vulkan /usr/local/bin/
 ```
 
-`sprite-gen rife install` (after the package, as the image's own user) does the same download,
-hash and unpack, checks the models' files, and adds the check frame; CI installs RIFE that way. The zip is
-830 MB to download, 45 MB kept.
+`sprite-gen rife install`（包后，作为图像的用户）做同样的下载，
+散列和解包，检查模型的文件，以及 添加检查框；CI以这种方式安装rife，
+830 MB下载，45 MB保存
 
-The costs below are `rife-v4.6`'s, measured 2026-10-03 and 2026-10-15. `rife-v4.25` runs with no
-augmentation, on each image padded to 128; it was not timed on Modal when it became the default (the
-change made no paid run). On the Apple M4 Max GPU it took about 1.4 s a frame tried on the public cuts
-(two runs at 640 × 896, process starts included).
+以下成本是`rife-v4.6`的测量 2026-10-03 和 2026-10-15. `rife-v4.25` 在没有
+增强的情况下运行，每个图像填充到 128； 当它成为默认值时（
+更改未进行付费运行），它没有计时模式。 在 Apple M4 Max GPU 上，大约需要 1.4 一个框架，在公共剪辑
+上运行了一帧（两次以 640 × 896 运行，包括过程开始）。
 
-Cost on Modal (prices read from modal.com/pricing on 2026-10-03: CPU $0.0000131 per core per
-second, memory $0.00000222 per GiB per second), `rife-v4.6` with the augmentation ("Which setting" above): one
-repaired frame of 280 × 520 is 12 to 30 s and 120 to 370 CPU seconds, a fifth of a cent to half a
-cent; a loop makes at most three, so at most about a minute and a half of one container — under two
-cents. Aligning a set's cycles (section 4) makes more frames, and larger: 44 to 61 s and 600 to 870
-CPU seconds a 960 × 960 frame, about a cent, so a view that needs 20 made frames takes 15 to 20
-minutes. A deployment that aligns on a CPU names a lighter augmentation for that job:
-`SPRITE_GEN_RIFE_TTA=` (none) is 4 to 6 s a 960 × 960 frame, `-z` 7 to 10 s. On a Mac it is under
-two seconds either way. That is the reason section 4 keeps every frame that lands on a source frame.
+模式成本（从 modal.com/pricing 上读取的价格在 2026-10-03 上：CPU $0.0000131 每个内核每个
+秒，内存 $0.00000222 每 GiB 每秒），`rife-v4.6` 带增强功能（“哪个设置”）：一台 280 × 520 的
+修复帧为 12 到 30 秒和 120 到 370 CPU 秒，五分之一美分到一半
+美分； 一个循环最多可以产生三个，因此最多大约一分半钟的一个容器——在两个
+美分之下。 对齐集合的周期（第 4 节）会产生更多的帧，并且更大：44 到 61 秒和 600 到 870
+CPU 秒 960 × 960 帧，大约 1 美分，所以 需要 20 帧的视图需要 15 到 20
+分钟。 在 CPU 上对齐的部署为该作业命名更轻的增强功能：
+`SPRITE_GEN_RIFE_TTA=`（无）为 4 到 6 秒 960 × 960 帧， `-z` 7 到 10 秒。 在 Mac 上，无论哪种方式，它都在
+下两秒钟。 这就是第 4 节保留落在源帧上的每一帧的原因。
 
-**The torch backend is for a GPU the binary cannot use; the binary stays the default.** A GPU offered
-for compute only cannot run the binary at all, and there the torch backend runs the same model (and for
-`rife-v4.6` the same augmentation). Elsewhere it adds PyTorch, hundreds of megabytes, for the same model: on a Mac the binary
-already runs on the GPU. On a CPU host the torch backend is faster than the binary on llvmpipe (the
-table below), but its frames are not the binary's bytes; a deployment that wants it there names it, and
-the default does not move. Measured on synthetic walkers with `rife-v4.6`, 2026-10-21, and with `rife-v4.25`, 2026-11-01, the pick
-run again on the same ten candidates by the same rule:
+**The Torch 后端是二进制无法使用的 GPU； 二进制文件保持默认值。** 提供的
+仅用于计算的 GPU 无法运行二进制文件，并且那里的火炬后端运行相同的模型（对于
+`rife-v4.6` 相同的增强）。 在其他地方，它为同一模型添加了数百兆字节的 PyTorch：在 Mac 上，二进制
+已经在 GPU 上运行。 在 CPU 主机上，Torch 后端比 LLVMPIPE 上的二进制文件（下面的
+表）快，但它的帧不是二进制的字节； 一个想要它的部署命名它，而
+默认不会移动。 用`rife-v4.6`、2026-10-21、`rife-v4.25`、2026-11-01、选秀
+再次运行的合成步行者测量 相同规则的十个候选者：
 
-- **The same verdicts.** The seven pairs of `tests/fixtures/rife-walkers` picked for `rife-v4.6` (clean
-  steps, an outline lost where legs cross far, a ghost band, parts torn, a cross-fade to look at) get the
-  same faults and looks from the binary on an Apple GPU, the binary on llvmpipe and the torch backend on
-  a CPU, each reading at least a tenth of its bound away from it (of ten candidate pairs, two more met
-  the rule and were not added, and near50 was left out for a torn reading 8 % from its bound on
-  llvmpipe); run again for `rife-v4.6`, the pick gave the same seven. With `rife-v4.25` nine of the ten
-  meet the rule, and six are recorded for it: near25, far50, mid50, cross50, bnear50 and bfar33 (near50,
-  far25 and swap50 met the rule and were not added; near50 and far25 are near25's and far50's pairs at
-  another t with the same verdict). bfar50 does not meet it: its verdicts differ on llvmpipe, where the
-  binary reads a cross-fade look over its bound (0.01645 against 0.015) and the torch backend on that
-  CPU does not (0.01198), the faults the same, and its least margin there is 0.097 of the bound; on the
-  Apple GPU the binary reads it under (0.0113). With `rife-v4.25` no candidate reads a cross-fade look
-  clear of its bound, so no `rife-v4.25` pair checks the look; `rife-v4.6`'s bfar50 still does. The tests
-  keep it: the torch backend judges `rife-v4.6`'s seven as the binary did, from the binary's recorded
-  `rife-v4.6` frames, on a machine with no binary, and where both run the binary and the torch backend
-  judge each model's pairs alike, listed in `tests/fixtures/rife-walkers/walkers.json` under `alike`
-  (`rife-v4.6`, run by name, on its seven; `rife-v4.25` on its six).
-- **Frames as close as two GPUs'.** Against the binary's frame on the Apple GPU, the torch backend's
-  lies 0.005 to 0.052 of 255 apart on average and 11 at most (premultiplied RGBA in the box either
-  covers), and the binary's own frame on llvmpipe 0.007 to 0.25 apart and 76 at most: closer on six of
-  the seven pairs, the seventh 7 % further.
-- **Time** (a 960 × 960 frame of the walker drawn 512 × 768, legs crossing far and the short step, t
-  0.5, after a warm call):
+- **同样的判决。** 七对 `tests/fixtures/rife-walkers` 为 `rife-v4.6` （干净
+  步骤，丢失腿交叉的轮廓，鬼带，撕裂的部分，交叉淡入淡出）获取
+  相同的故障和从苹果GPU上的二进制看，二进制 llvmpipe 和
+  上的火炬后端，每个 cpu 的读数至少为十分之一（十个候选对，另外两个满足
+  规则并且没有添加，并且 next50 被排除在
+  llvmpipe 上的 8% 时被撕裂）； 再次为 `rife-v4.6` 运行，选秀权给出了相同的七个。 与 `rife-v4.25` 十个
+  符合规则，并记录了六个：NEAR25、FAR50、MID50、CROSS50、BNEAR50 和 BFAR33（NEAR50、
+  FAR25 和 SWAP50 MET 规则并未添加；Near50 和 Far25 是
+  的 near25 和 far50 对，另一个 t 具有相同的判决）。 BFAR50 不符合它：它对 llvmpipe 的判决不同，其中
+  二进制文件读取其边界上的交叉淡入淡出（0.01645 针对 0.015）和
+  CPU 没有（0.01198），故障相同，并且其最小边距有0.097的界限； 在
+  Apple GPU 上，二进制文件读取它（0.0113）。 使用 `rife-v4.25` 没有候选读取交叉淡入淡出的
+  的界限，因此没有 `rife-v4.25` 对检查外观； `rife-v4.6` 的 BFAR50 仍然如此。 测试
+  保持它：火炬后端判断 `rife-v4.6` 的七个二进制文件，来自二进制记录的
+  `rife-v4.6` 帧 一台没有二进制的机器，同时运行二进制和火炬后端
+  判断每个模型的对，列在 `tests/fixtures/rife-walkers/walkers.json` 下 `alike`
+  （`rife-v4.6`，按名称运行，在其七个；`rife-v4.25` 上的六个）。
+- **frames 接近两个 gpu.** 对抗 Apple GPU 上的二进制帧，火炬后端的
+  位于 0.005 到 0.052 平均相隔 255，最多 11 个（盒子中的预乘 RGBA 是
+  封面），以及二进制的自己的帧 llvmpipe 0.007 到 0.25 和最多 76 分：更接近
+  的 7 对，第七对更接近 7%。
+- **TIME**（A 960 × 960 车架绘制 512 × 768，双腿交叉和短步，t
+  0.5，经过暖通电话）：
 
-| | `-x -z` frame | plain frame | read (`-x -z` frame and sixteen passes) |
+| | `-x -z` 帧 | 普通帧 | 读取 （`-x -z` 帧和十六遍） |
 |---|---|---|---|
-| binary, Apple M4 Max GPU | 1.27 to 1.37 s | 0.77 to 0.82 s | 12.6 to 13.2 s |
-| torch backend, Apple M4 Max CPU (12 threads) | 3.3 to 3.6 s | 0.38 to 0.40 s | 8.8 to 9.0 s |
-| binary, Modal `cpu=2` (llvmpipe), one cold call each | 127.7 to 131.5 s | 9.3 to 9.5 s | not run |
-| torch backend, the same Modal container, 2 threads | 22.6 to 28.5 s | 1.5 to 1.7 s | 45.1 to 46.1 s |
-| torch backend, Modal NVIDIA T4 (CUDA), in its process | 1.36 to 1.41 s | 0.32 to 0.36 s | 3.9 to 4.1 s |
-| torch backend on that T4, from a `cpu=2` host without PyTorch (`SPRITE_GEN_RIFE_EXECUTOR`, a Modal call each) | 1.49 to 1.52 s | 0.46 to 0.49 s | 4.0 to 4.1 s |
+| 二进制，Apple M4 Max GPU | 1.27 至 1.37 S | 0.77 至 0.82 S | 12.6 to 13.2 S |
+| 火炬后端，苹果 M4 Max CPU（12 线程） | 3.3 to 3.6 S | 0.38 to 0.40 S | 8.8 to 9.0 S |
+| 二进制 `cpu=2`（LLVMPIPE），每次一次冷呼 | 127.7 to 131.5 S | 9.3 to 9.5 s | 不运行 |
+| 火炬后端， 相同的模态容器，2个线程| 22.6到28.5 S | 1.5 1.7 S | 45.1 to 46.1 S |
+| 火炬后端，模态 NVIDIA T4 (CUDA)，在其工艺 | 1.36 到 1.41 S | 0.32 to 0.36 S | 3.9 to 4.1 S |
+| t4 上的火炬后端，从 `cpu=2` 主机不带 pytorch （`SPRITE_GEN_RIFE_EXECUTOR`，每个模态调用） | 1.49 to 1.52 S | 0.46 to 0.49 S | 4.0 to 4.1 S |
 
-The torch backend's frame on an x86 CPU is not the same bytes as on an Apple CPU (its torn reading is),
-which the CPU's instruction set in its identity keeps apart. PyTorch sizes its threads by the host's
-cores, not a container's share (the container above saw 18): a container names its share
+X86 CPU上的火炬后端帧不是 与 Apple CPU 上的字节相同（其撕裂的读数是），CPU 的指令集在其身份中保持分开的
+。 PyTorch 按主机的
+内核而不是容器的份额来调整线程的大小（上面的容器 saw 18）：一个容器在 t4 上命名其共享
 (`OMP_NUM_THREADS`).
 
-On the T4 (driver 610.57.04, PyTorch 2.13.0 for CUDA 13.0, cuDNN 9.20, 2026-10-22) the frames made
-through the executor, from another container of the same image, are the bytes made in the T4's own
-process: both walkers' frames, plain frames, and reads with their disagreement. The executor adds 0.1 to
-0.2 s to a frame, a read takes as long as in the process, and the probe, a T4 container's cold start,
-took 8.4 s. For a release the torch tests run on CUDA in the GPU lane, on the maintainer's NVIDIA host, where
-the release's change reaches RIFE (docs/release.md).
+（驱动程序） 610.57.04，PyTorch 2.13.0 for CUDA 13.0，CUDNN 9.20，2026-10-22）
+通过执行器，来自另一个相同图像的容器，是在 T4 自己的
+过程中制作的字节：两个步行者的框架、普通帧和阅读中的分歧。 执行器将 0.1 添加到
+0.2 S 到一个帧，一个读取需要的时间与探针，一个 T4 容器的冷启动，
+采用 8.4 s。 对于在 GPU 通道中的 CUDA 上运行的 Torch 测试，在维护者的 Nvidia 主机上运行，
+版本的更改达到了 RIFE (docs/release.md)。
 
 ### Licences
 
-| Part | Licence | Source (read 2026-10-03; TNTwise and 4.25 read 2026-11-01) |
+| 零件 | 许可证 | 源（读取 2026-10-03；TNTWISE 和 4.25 阅读 2026-11-01) |
 |---|---|---|
-| rife-ncnn-vulkan, TNTwise's fork (code, release 20250112 binaries, the models it converted) | MIT, © 2020 nihui (the fork keeps nihui's licence) | `LICENSE` in github.com/TNTwise/rife-ncnn-vulkan and in each release zip |
-| rife-ncnn-vulkan (code, release binaries), up to 3.14.0 | MIT, © 2020 nihui | `LICENSE` in the repository and in the release zip |
-| RIFE (the network) | MIT | github.com/hzwer/ECCV2022-RIFE; the authors add that they "respect the commercial behavior of other developers" |
-| RIFE v4.x weights (Practical-RIFE), 4.25 and 4.6 among them | MIT — "The content of these links is under the same MIT license as this project." | github.com/hzwer/Practical-RIFE (README, read at bbfd2ea) |
-| ncnn | BSD 3-Clause | github.com/Tencent/ncnn |
+| rife-ncnn-vulkan, tntwise 的分叉（代码，版本） 20250112 二进制，它转换的模型） | MIT，© 2020 Nihui（分叉保留Nihui的许可证） | `LICENSE` 在 github.com/TNTwise/rife-ncnn-vulkan 和每个版本中 |
+| rife-ncnn-vulkan（代码，发布） 二进制文件），最高可达 3.14.0 | MIT，© 2020 Nihui | `LICENSE` |
+| RIFE（网络） | MIT | github.com/hzwer/ECCV2022-RIFE； 作者补充说，他们“尊重其他开发人员的商业行为” |
+| rife v4.x 权重（实用性）， 4.25 和 4.6 其中 | MIT — “这些链接的内容与该项目的 MIT 许可证相同。” | github.com/hzwer/Practical-RIFE（README，bbfd2ea读取） |
+| NCNN | BSD 3 语句 | github.com/Tencent/ncnn |
 
-| sprite-gen's torch backend (`sprite_gen/video/rife_torch.py`) | MIT notices in `NOTICE`: the IFNets written again from Practical-RIFE `IFNet_HDv3.py` and `warplayer.py`, © 2021 hzwer; the augmentation from rife-ncnn-vulkan's `RIFE::process_v4`, © 2020 nihui | Practical-RIFE f6b5132 (2022-09-26) for 4.6, its 4.25 model zip (2024-09-19, `train_log/IFNet_HDv3.py`) for 4.25; rife-ncnn-vulkan 20221029 |
-| PyTorch (the `torch` extra) | BSD 3-Clause | github.com/pytorch/pytorch |
+| Sprite-Gen 的火炬后端 (`sprite_gen/video/rife_torch.py`) | MIT 在 `NOTICE` 中的通知： IFNet 由实用的 `IFNet_HDv3.py` 和 `warplayer.py` 再次编写，© 2021 Hzwer； RIFE-NCNN-VULKAN的`RIFE::process_v4`的增强，©2020 Nihui | 实用型f6b5132 (2022-09-26) 对于 4.6，其 4.25 型号 ZIP (2024-09-19, `train_log/IFNet_HDv3.py`) 4.25; RIFE-NCNN-VULKAN 20221029 |
+| PYTORCH（`torch` 额外） | BSD 3 语句 | github.com/pytorch/pytorch |
 
-sprite-gen ships none of the binaries, weights or PyTorch: its torch backend is code written again from
-the MIT sources above, their notices in `NOTICE`, and reads the weights from the release zip's
-model. A deployment that bakes the release zip into an image ships the zip's `LICENSE` with it.
+Sprite-Gen 船舶 二进制文件、权重或PyTorch：它的火炬后端是从
+的MIT源代码中重新编写的代码，它们在`NOTICE`中的通知，并从发布的zip中读取权重
+型号。 将发布压缩到映像的部署会随附 `LICENSE`。
 
-## 2. Jump frames — `video-loop --repair auto`
+<a name="2-jump-frames--video-loop---repair-auto"></a>
+## 2. 跳帧 — `video-loop --repair auto`
 
-A walk or run loop (`--state walk|run`) is read, after it is cut and anchored, as it will play:
-cyclic, the last frame followed by the first, inside the union box of the body over the loop
-(the strip cells' own crop). The frames that leave the loop's flow — one or two drawings in a row
-that lie far off the line between the frames either side of them, by direction and speed, not by
-how much a step changes ([the flow reading](#the-flow-reading--a-frame-off-the-walks-way-not-a-large-step)
-below) — are taken out and made again by RIFE between the frames either side. Where a part keeps its way
-and rushes — a tail that runs short of the cycle, rushing on at the wrap — the frames either side of
-the rush are then made again at times that spread it, and played only where the rest of the body
-keeps its own beat on them ([the eased retime](#the-eased-retime--a-part-that-rushes-on-its-way)
-below; a frame made is the whole picture at one time, so the legs take the time the part is given,
-and on every walker measured the loop keeps the flow repair). Before all of it, a cut two steps
-long whose wrap a part on its own beat leaves open has the frames beside its wrap made again between
-the clip's frames a cycle apart and its own ([the overlapped
-wrap](#the-overlapped-wrap--a-part-on-its-own-beat-that-no-cut-of-two-steps-closes) below). A part the size of a hand or a foot that jumps at a walk's wrap is read on the part itself: the engine reads and names the pop and records the loop as a take to film again, and the cut stays as it was ([the part pop](#the-part-pop-a-hand-or-a-foot-that-jumps-at-the-wrap)). A loop of any other state is not read for its flow; where its wrap jumps, frames round it are made again ([the seam bridge](#the-seam-bridge-a-loop-that-is-not-a-walk-whose-wrap-jumps) below).
+步行或跑步循环（`--state walk|run`) 被读取，在它被剪切和锚定后，它将播放：
+循环，最后一帧后面是第一帧，在身体的联合盒子上循环
+（条带细胞自己的作物）。 离开循环流的框架-一行中的一两幅图纸
+，按方向和速度，而不是
+([The Flow Reading](#the-flow-reading--a-frame-off-the-walks-way-not-a-large-step)
+) — 取出并在两侧帧之间的帧之间再次进行。 一个零件保持它的方式
+和冲刺 - 一条与循环相差的尾巴，在包裹处冲上去 -
+两侧的框架然后在将其扩展的时候再次进行，并仅在其余部分播放 的身体
+保持自己的节拍（[The Easyed retime](#the-eased-retime--a-part-that-rushes-on-its-way)
+下方； 一次整个画面，所以腿占据了部分给定的时间，
+和每个步行者都测量了循环保持流量修复）。 在此之前，一个切割两步
+长，其包裹在自己的节拍上打开，将框架在
+剪辑的帧分开一个周期和它自己的（[ 重叠的
+wrap](#the-overlapped-wrap--a-part-on-its-own-beat-that-no-cut-of-two-steps-closes)）。 在步行的包裹处读取的手或脚的大小的一部分在部分本身上被读取：发动机读取并命名弹出并将环记录为再次拍摄，并且切割保持原样（[The Part） POP](#the-part-pop-a-hand-or-a-foot-that-jumps-at-the-wrap))。 任何其他状态的循环都不会被读取； 在它的包裹跳跃的地方，再次制作圆形的框架（[the seam bridge](#the-seam-bridge-a-loop-that-is-not-a-walk-whose-wrap-jumps)）。
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么 |
 |---|---|---|
-| A frame off the flow | an `off` of at least **3.0** (`FLOW_LIMIT`): that many of its region's usual steps off the line between its neighbours | an ordinary walk reads at most 1.65, a part flung 5 % of the body height against its sway 2.8 to 4.1 (below) |
-| What is taken out | a group of one or two drawings in a row (`FLOW_SPAN`), worst first (`repair.flow_targets`, "Which frames" below); on twos or threes a drawing is every frame that shows it | the drawings off the flow, not the frames beside them that read off only because a neighbour is |
-| What it is made from | the frames either side of the group — the first frame of the drawing before it and of the drawing after it (`neighbours`) | the video's own frames, never a frame made |
-| When each made frame stands | each drawing at its own time between the two: t = (its first frame − the frame before) / (the frame after − the frame before), counted in play order across the wrap (`repair.between_time`) — a half for one frame, a third and two thirds for two in a row, and a half for a drawing on twos whose neighbours show from two frames before it and two after | the loop keeps its length and every frame its time; a drawing made is shown on every frame the drawing was, so a loop held on twos stays held |
-| How | one RIFE call a drawing; the group is taken only when none of its made frames has an interpolation fault (below) | a refused group keeps every frame it would take, as filmed; every other frame stays the video's own |
-| How many | at most **3 calls** (`MAX_REPAIRS`), refused groups included, worst group first; a group the calls left cannot pay for stops the stage (`left`) | a loop that needs more is jolting everywhere, not jumping once |
-| Never | made from or beside a frame already made, given way or refused | two made frames side by side are made from each other and melt the legs; the frames beside a refused group read off only because it does, and an in-between there would smooth toward it |
+| a frame off flow | an `off` 至少**3.0** (`FLOW_LIMIT`)：该地区的许多通常的步伐在其邻居 | 之间脱离了普通步行读取最多的 1.65，一部分将身体高度的 5% 与其相邻 摇摆 2.8 至 4.1（下） |
+| 取出 | 连续一组一两张图纸（`FLOW_SPAN`），最差的第一个（`repair.flow_targets`， 下面的“哪些帧”）； 两张或三张图上的每帧都显示 | 绘图脱离流程，而不是仅因为邻居是 |
+| 补帧来源 | 取该组两侧的帧，即前后两个姿势各自的第一帧（`neighbours`） | 只读取视频原始帧 |
+| 当每个制作帧都站在 | 两者之间的每个绘图时：t = （它的第一帧 - 之前的帧）/（之前的帧 - 之前的帧），按播放顺序计数（`repair.between_time`） - 一帧的一半，三分之一和三分之二的连续两组，以及对两张的绘图的一半 邻居显示它之前的两个帧，在 | 之后两个帧显示循环保持其长度和每一帧的时间； 绘制的每帧上都显示了一张图纸，因此固定在两个支架上的环 |
+| | 一对图怎么称呼； 仅当其制造的帧没有任何内插故障（下） | 一个被拒绝的组保留它将拍摄的每一帧时，该组才被采用，如拍摄的那样； 其他帧保留视频自己的 |
+| 调用数量 | 最多 **3 次**（`MAX_REPAIRS`），包括失败的分组。优先处理最差分组，如果剩余次数不足以处理该组，就结束当前阶段（`left`） | 需要更多调用通常表示循环整体不稳 |
+| 绝不 | 由已经制造或拒绝的框架制成，给定或拒绝 | 两个制作的框架并排制作并融化腿部； 一个被拒绝组旁边的帧只读了因为它会，中间的帧会向它平滑|
 
-Re-making every frame (an offset of half a frame) is not offered: it softens the frames that
-were fine, and it was judged "not corrected" (2026-10-03).
+不提供每一帧（半帧的偏移）：它软化的帧
+很好，并且被判定为“未纠正”（2026-10-03）。
 
-**A filmed ghost is a target of the same stage, first.** A walk filmed in one direction is
-delivered as cut — it never meets the cycle alignment, which takes a clean frame beside a ghost
-(section 4) — so the cut gives its filmed ghosts way itself. The ghost screen reads the cut as
-filmed, before the repair (`ghost_screen` in the report); each frame it names is a round of its
-own (`why: "ghost"`), in frame order, before the jumps are read:
+**A拍摄的鬼是同一阶段的目标，首先.**在一个方向拍摄的步行是
+以切割形式交付 — 它永远不会满足循环对齐，这需要一个干净的框架在鬼魂旁边
+（第 4 节）——因此剪辑本身就给了它拍摄的幽灵。 幽灵屏幕将切割读取为
+拍摄的，修复前（`ghost_screen` 中）； 每帧它命名的是其
+的一轮（`why: "ghost"`），按帧顺序，在跳转之前读取：
 
-| A filmed ghost at frame j | Taken there | `taken` |
+| 帧中的一个拍摄的幽灵 | 在那里 | `taken` |
 |---|---|---|
-| both frames beside it clean, and RIFE's frame half way between them has no fault (`ghost` included, as above) | RIFE's frame | `"rife"` |
-| RIFE's frame has a fault, a frame beside it is a filmed ghost too, or no RIFE is installed | the clean frame beside it: the one after, else the one before (`interpolation_quality.clean_beside`, the alignment's own choice at a time on a ghost) | `{"source": k}` |
-| both frames beside it are filmed ghosts too | nothing: the ghost is kept, named, and the direction is to be filmed again | `null` |
+| 两个帧 RIFE的帧中途无故障（包括`ghost`，如上）| RIFE 帧 | `"rife"` |
+| Rife的框架有故障，旁边的框架也是拍摄的鬼，或者没有安装Rife | 干净的框架 旁边： 一个之后，其他的一个（`interpolation_quality.clean_beside`，对齐的一次对齐的鬼魂） | `{"source": k}` |
+| 旁边的两个相框都被拍了 | 没什么：鬼被保留，命名，方向是要再次拍摄 | `null` |
 
-Ghost rounds are outside the three-call budget, which is the flow groups'. A cell given way is in
-`replaced` like a frame made for the flow, so the rule "never made from or beside a frame already
-made" holds around it too, and the flow is then read on the loop as the ghosts left it. A cell given way to the
-frame beside it is that frame shown twice in a row — a step of nothing and a step of two — and the
-jolt index (section 3) measures it as it plays; the GIF and WebP hold it as one frame of twice the
-delay, and are checked for one frame per run of identical cells. The seam gate reads it as filmed
-(below). A loop the screen does not read (drawn part-covered, `reads: false`) has no ghost round.
+幽灵回合在三个通话预算之外，即流量组的。 给定的单元格在
+`replaced` 中，就像为流制作的框架一样，因此规则“从不在帧中或在帧旁边
+made"也围绕着它，然后在ghosts离开时在循环上读取流.一个单元格在它旁边的
+帧是连续显示两次的帧-一行无一的步骤和两个步骤 — 并且
+JOLT 索引（第 3 节）测量它在播放时测量它；GIF 和 WebP 将其作为
+延迟的两倍的一帧，并在相同的单元格中检查一帧。 门将其读取为拍摄的
+（下）。 屏幕不读的循环（绘制部分覆盖，`reads: false`）没有幽灵圆。
 
-The report's `jump_repair` carries `reading` (`flow`), `limit`, `span` and `max_frames`; `facing`,
-recorded for the jump guard of `video-loop-compare`, which reads the size (below; the repair reads
-the flow whichever way the body faces); `hold` and `drawings`, the flow reading's of the loop as the
-ghosts left it; `replaced` (cycle frame indices, ghost and flow rounds alike), `refused` (the frames
-of the groups refused), `attempts` (the flow rounds' calls), `unfixed` and `left`; and each round's
-`why` (`ghost` or `flow`) and `outcome`. A flow round carries its group as `flow_targets` names it —
+该报告的 `jump_repair` 承载 `reading` (`flow`)、`limit`、`span` 和 `max_frames`； `facing`,
+记录了 `video-loop-compare` 的跳跃防护装置，它读取尺寸（下图；修复读数为
+的流量）； `hold` 和 `drawings`，
+幽灵离开时循环的流读数； `replaced`（循环帧索引、鬼和流轮等）、`refused`（组中的
+被拒绝）、`attempts`（流轮的） 呼叫）、`unfixed` 和 `left`； 以及每轮的
+`why`（`ghost` 或 `flow`）和 `outcome`。 一轮流将其组作为 `flow_targets` 命名的组 -
 `frames`, `drawings`, `neighbours`, `t`, `off`, `turn`, `into`, `out`, `window`, `move` and `off_after`
-(the reading the straight in-between brings it to) — and `made`, per drawing: its `frames`, `t`,
-`original` and `proposal` measurements (with each one's `ghost`, and the proposal's `crossfade`),
-`faults` and `look`. The round's own `faults` and `look` are its drawings' together, its `outcome`
-`accepted` or `rejected`. A ghost round carries its target, `original` and `proposal`, `faults`,
-`look`, `neighbours`, `taken` and `outcome` (`accepted` for RIFE's frame, `given-way` for the frame
-beside it, `kept`), and `no_proposal` where no frame was made ("a frame beside it is a filmed ghost
-too", "no interpolator"); its `original.ghost` is the screen's reading. The report and its summary also carry `ghost_given_way` (`frame`, `ghost`,
-`taken`) and `ghost_kept` (`frame`, `ghost`), and the strip metadata carries each where it is not
-empty: `cycle/` is what `video-cycle-align` reads as `cycle.source/`, and its screen no longer
-sees a ghost given way, so the strip says what the cut gave way, in frames of the cut. A
-`warning:` line names each: "frame 10 of the cut carries a part-covered band … a filmed ghost;
-given way to RIFE's frame between frames 9 and 11", "given way to frame 11 beside it, shown twice
-in a row", or "kept … — film this direction again". A cell given way is a cell the jump repair
-made for the source projection and for restoration, which never restores it ([the ghost
-guard](loop-comparison.md#the-ghost-guard)). `--repair off` gives nothing way: the cut's ghosts are
-delivered as filmed, named (section 4).
+（在中间的直线读数）和 `made` `frames`、`t`、
+`original`和`proposal`测量 `ghost`，以及提案的`crossfade`），
+`faults`和`look`。 本轮自有 `faults` 和 `look` 是其图纸，其 `outcome`
+`accepted` 或 `rejected`。 一个幽灵弹携带其目标，`original`和`proposal`，`faults`，
+`look`、`neighbours`、`taken`和`outcome`（Rife帧中的`accepted`， `given-way` 用于框架
+旁边，`kept`）和 `no_proposal` 没有制作帧的地方（“它旁边是一个拍摄的幽灵
+，“无插值器”）； 其`original.ghost`是屏幕的读数。 该报告及其摘要还带有 `ghost_given_way`（`frame`、`ghost`、
+`taken`）和 `ghost_kept`（`frame`，`ghost`），条带元数据在不为
+空的地方携带：`cycle/`是什么 `video-cycle-align` 读作 `cycle.source/`，它的屏幕不再
+看到一个鬼魂，所以条带在切割的帧中说出了切割让位的内容。 一个
+`warning:`线分别命名：“切口的第10帧带有一个部分覆盖的带……一个拍摄的幽灵；
+让位于第9帧之间的Rife的帧和 11、“给定方式在它旁边的第 11 帧，连续显示两次
+”，或“保持……再次拍摄这个方向”。 给定的单元格是为源投影和恢复而制作的跳跃修复
+的单元，它永远不会恢复它（[The Ghost
+守卫](loop-comparison.md#the-ghost-guard))。 `--repair off` 没有提供任何方法：切割的幽灵是
+以拍摄方式交付的，命名（第 4 节）。
 
-Under `--repair auto` (the default) or `on`, jump repair takes out a group of one or two drawings that lie 3.0 or more usual steps off the line between neighbours (`repair.FLOW_LIMIT`) and has RIFE make them again. A group whose made frames have a fault is refused and keeps its frames as filmed in `refused`. When the loop as it plays still reads a drawing of a refused group at or over the limit, that drawing is in `jump_repair.unfixed` too: `frames`, `off`, `turn`, `into`, `out`, `window` (read on the playing loop) and `refused`. Every drawing in `unfixed` prints the warning line `video-loop: warning: frame <frame> of the loop lies <off>x its window's usual step off the walk's flow after the jump repair: the group that would bring it back was refused (<faults>), so it plays as filmed — a jump played as filmed; --unfixed refuse refuses such a loop (docs/loop-repair.md section 2)`. Flag `--unfixed warn|refuse` (default `warn`) can refuse such a loop with `video-loop: loop frames left off the flow — ` followed by those words, the cut, and `; the motion does not play smoothly — regenerate the clip`. The `--unfixed` flag is caller choice and is not lifted by `--seam-max`. The flag also covers a loop recorded `retake` reason `part-pop`: under `refuse`, the loop fails, whatever `--repair` says ([the part pop](#the-part-pop-a-hand-or-a-foot-that-jumps-at-the-wrap)).
+下 `--repair auto` （默认）或 `on`, 跳跃修复取出一组一两张躺着的图纸 3.0 或更多邻居之间的线路（`repair.FLOW_LIMIT`) 并让 Rife 再次制作它们。 一个组，其制作的帧有故障，并保持其帧的拍摄 `refused`。 当它播放的循环仍在或超出限制时读取被拒绝组的图纸时，该绘图在 `jump_repair.unfixed` 也： `frames`, `off`, `turn`, `into`, `out`, `window` （在播放循环中阅读）和 `refused`。 每幅画 `unfixed` 打印警告行 `video-loop: warning: frame <frame> of the loop lies <off>x its window's usual step off the walk's flow after the jump repair: the group that would bring it back was refused (<faults>), so it plays as filmed — a jump played as filmed; --unfixed refuse refuses such a loop (docs/loop-repair.md section 2)`。 旗 `--unfixed warn|refuse` （默认 `warn`) 可以拒绝这样的循环 `video-loop: loop frames left off the flow — ` 紧随其后的是那些词，剪辑和 `; the motion does not play smoothly — regenerate the clip`。 那个 `--unfixed` 标志是呼叫者选择，并没有被提升 `--seam-max`。 旗帜还覆盖了记录的循环 `retake` 原因 `part-pop`: 下 `refuse`，循环失败，随便 `--repair` 说（[部分流行音乐](#the-part-pop-a-hand-or-a-foot-that-jumps-at-the-wrap)).
 
-The flow is read again after each group, on the union box of the loop as filmed; a refused group is
-never tried again in that run, and nothing is made from or beside it. The circular last/first
-adjacency rule and the call budget hold across the wrap. The shared `interpolation_quality` policy
-is the same one used by cycle alignment: `dark_excess > 0.001`, or `outline_loss` and
-`outline_shift` both over 0.05 (an outline lost by the dark line and lighter than the neighbours'
-edge rank by rank, read between outlined neighbours; between neighbours painted without a line,
-`outline_loss` alone, section 4), rejects a proposal, and so does a proposal that is a ghost on its own
-coverage (`ghost` over 0.003, read where the loop's ghost screen reads it, section 4). An empty
-proposal is also rejected. One made frame at fault refuses its whole group. A proposal that
-cross-fades two drawings inside its silhouette (`crossfade` over 0.015, section 4) is taken all the
-same and named: its round's `look` says so, and a `warning:` line names the frames.
-A refused group keeps its frames as filmed, not a duplicate of a neighbour.
+每组后重新读取流，在循环的联合盒上拍摄； 一个被拒绝的组是
+在那次运行中再也没有尝试过，也没有任何东西是由它制成的，或者在它旁边。 圆形 last/first
+邻接规则和通话预算在整个包装中保持。 共享的 `interpolation_quality` 策略
+与循环对齐使用的方式相同：`dark_excess > 0.001`，或 `outline_loss` 和
+`outline_shift` 都在 0.05 上（由黑线丢失的轮廓，比邻居的
+边沿排名更轻，在概述的邻居之间阅读；在相邻之间； 无线涂漆，
+`outline_loss`，第4节，拒绝提议，一个建议的提案是自己的
+覆盖范围（`ghost`） 在 0.003 上，读取循环的 Ghost 屏幕读取它的位置，第 4 节）。 空的
+提案也被拒绝。 一架有过错的框架拒绝了整个组。 将
+交叉在其轮廓内（`crossfade` over 0.015，第4节）中交叉淡化所有
+的图纸的建议，并命名为： Round 的 `look` 是这样说的，`warning:` 线命名了这些帧。
+一个被拒绝的组将其帧保留为拍摄，而不是邻居的复制品。
 
-`jump_repair` also records `off_max_before` (the flow reading of the cut as filmed) /
-`off_max_after` (of the loop as it now plays), why it stopped (`stopped`: "no frame off the flow",
-the frames left `unfixed`, the calls used, or no interpolator), and which interpolator made the
-proposals. Rejection is not overall quality failure
-or success: original drawing changes and normal gait motion can remain.
-When a frame was made — RIFE's, for a jump or for a filmed ghost — the seam gate measures the
-rendered cells (`seam_measurement: rendered-cells`), because the source frames no longer say what
-plays. A cell given way to the frame beside it is read as filmed (`seam_as_filmed`, frames of the
-cut). The gate asks whether the cut closes, and that frame shown twice in a row is a step of nothing
-and a step of two wherever the ghost was: at the wrap — a ghost at the cut's first frame given way
-to its second, or at its last given way to its first — the step of two read as a cut that does not
-close (a walk whose wrap is an ordinary step read twice its mean step and was refused), and the
-step of nothing as one that closes whatever the cut. On the source frames the cell is the frame as
-filmed; on the rendered cells, the cell of the strip the cut makes with that frame as filmed. A loop
-that only gave its ghosts way to the frames beside them is gated on its source frames, as filmed.
-`--anchor body` reads its `seam_ratio_after_anchor` the same way.
-Where the source frames refuse the wrap, the body anchor moved the cells (`wrap_dx_px` not 0), and
-no frame was made, the gate reads the cells that play again. Where the repair made a frame, the gate
-reads the wrap alone, but here the cut passes on them (`seam_measurement: rendered-cells`) when the
-wrap and the largest step of the loop, each against the mean step, are both within `--seam-max`
-(default 2.0); otherwise the refusal is the source frames' own. See
-[loop review](loop-review.md#the-body-anchor-and-the-seam-gate).
+`jump_repair` 还记录`off_max_before`（拍摄时的切割流读数）/
+`off_max_after` 播放），为什么它停止（`stopped`：“无帧流”，
+剩余的帧 `unfixed`，使用的呼叫或没有插值器），以及哪个插值器
+提案。 拒绝不是整体质量失败
+或成功：原始绘图更改和正常步态运动可以保留。
+制作帧时 — rife 用于跳跃或拍摄的幽灵 — 缝门测量
+渲染单元 (`seam_measurement: rendered-cells`)，因为源帧不再说明什么
+播放。 将位于其旁边帧的单元读取为拍摄（`seam_as_filmed`，
+帧的帧）。 大门询问切割是否关闭，连续两次显示的帧是
+的一步，以及幽灵所在的两个步骤：在包裹处 - 一个幽灵在切割的第一帧给出
+到它的 其次，或最后一步——两个的步骤读作不
+关闭的切割（一个普通的步长读它的平均步数的步长，被拒绝），并且
+的步骤没有任何一个 关闭任何切割。 在源帧上，单元是
+拍摄的帧； 在渲染的单元格上，切割带的单元格与拍摄时的框架形成。 一个循环
+只为其旁边的帧提供幽灵的方式，在其源帧上被选通，如拍摄的那样。
+`--anchor body` 以同样的方式读取其 `seam_ratio_after_anchor`。
+源帧拒绝包裹，身体锚移动单元格（`wrap_dx_px` 不是 0），
+没有制作帧，门读取再次播放的单元格。 修理成帧的地方，门
+单独读取包裹，但在这里切割传递它们（`seam_measurement: rendered-cells`) 当
+环绕和最大的循环步骤，每个针对平均步，都在 `--seam-max`
+内（默认 2.0）； 否则拒绝是源帧自己的。 见
+[LOOP 评论 ](loop-review.md#the-body-anchor-and-the-seam-gate)。
 
-To compare an active result with a final candidate after all processing, use
-[`video-loop-compare`](loop-comparison.md); a seam pass alone is not an improvement.
-A replaced cell restored later from its source frame is compared with the
-size reading around it (`repair.jump_scores`, the change of coverage over the whole box and the hair
-behind the body, with the recorded `facing`): a restoration that brings
-the jump back is not an improvement ([the jump guard](loop-comparison.md#the-jump-guard)).
+要将活动结果与最终候选结果进行比较，请使用
+[`video-loop-compare`](loop-comparison.md)； 单独的接缝通行证不是改进。
+A 替换从其源帧恢复的电池与其周围的
+大小读数（`repair.jump_scores`，整个盒子的覆盖范围和头发
+的覆盖范围的变化 身后，用`facing`录制的：带来
+的恢复不是一个改进（[The Jump） 守卫](loop-comparison.md#the-jump-guard))。
 
-RIFE is located only when a frame is to be made. A loop with a jump and no RIFE is cut as filmed
-with a warning under `--repair auto`, and fails under `--repair on` (section 1, "Without RIFE");
-so does a filmed ghost between two clean frames under `--repair on`. Under `--repair auto` each
-filmed ghost then gives way to the clean frame beside it (`no_proposal: "no interpolator"`), and
-only a jump left (`unmade`: the `frames`, `neighbours` and `off` of the group the search stopped at)
-sets `why`, `rife` and `install`.
-`--repair off` cuts the loop as filmed and records `jump_repair: {"applied": false, "why": "--repair off"}`. A loop of another state has its wrap read (the seam bridge, below); a cut played once is not touched (`"why": "not a gait state (...)"`).
+rife 仅在要制作框架时位于。 一个带跳跃且没有 rife 的循环被切割为
+，并在 `--repair auto` 下发出警告，并在 `--repair on` 下失败（第 1 节，“没有 rife”）；
+在 `--repair on` 下的两个干净帧之间拍摄的幽灵也是如此。 在 `--repair auto` 下每个
+拍摄的幽灵随后让位于它旁边的干净框架（`no_proposal: "no interpolator"`），
+只剩下一个跳跃（`unmade`： `frames`、`neighbours`和`off`组的搜索停止在
+设置`why`， `rife` 和 `install`。
+`--repair off` 在拍摄时切割环路并记录 `jump_repair: {"applied": false, "why": "--repair off"}`。 另一个状态的循环读取了它的包装（接缝桥，下面）； 未触摸一次播放的剪辑 (`"why": "not a gait state (...)"`)。
 
-Until the flow reading picked the frames, the size reading did: a step whose change of coverage,
-over the whole box or the hair behind the body, was at least 1.4 times the loop's median remade
-the frame after it, half way between its neighbours. Checked on the 2026-10-03 takes with it
-(`retime.py` in the experiment folder is the reference), that engine replaced the same frames as the experiment on every take tried — Lite side E1
-[0, 16, 8] (score 1.75 → 1.42), Lite back-diagonal NE2 [13, 0] (1.60 → 1.43), Pro side E1
-[3, 15, 19], Pro back-diagonal NE2 [9], Lite front S2 [0, 11, 14], and nothing in the smooth
-Lite side E2. About 0.7 s a replaced frame on the Mac's GPU. Those takes have not been read with
-the flow reading.
+直到流读数选择帧，大小读数做了：覆盖范围的变化，
+整个盒子或身体后面的头发，至少是 1.4 乘以循环的 Median 将
+改造成其后的框架，在其邻居之间。 在2026-10-03中检查了
+（实验文件夹中的`retime.py`是参考），引擎在每次尝试时都替换了与实验相同的框架 — Lite Side E1
+[0, 16, 8]（分数 1.75 → 1.42），Lite 后斜 NE2 [13, 0]（1.60 → 1.43），Pro 侧面 E1
+[3, 15, 19]，专业后对角NE2 [9], 精简版 S2 [0, 11, 14]，没有什么平滑的
+精简版 E2。 关于 0.7 S 更换了 Mac 的 GPU 上的帧。
+的流读数尚未读取这些镜头。
 
-### The flow reading — a frame off the walk's way, not a large step
+<a name="the-flow-reading--a-frame-off-the-walks-way-not-a-large-step"></a>
+### 流读 — 走路的框架，不大步
 
-The jump score above counts how much a step changes. A walk's own steps change by very different
-amounts — a leg swung through moves far in one frame, a planted foot not at all — so on an ordinary
-walk the size reading names fast swings as jumps (on the synthetic walks below, five to eighteen
-steps of a loop that has none), and a frame that pops against the way a part is going reads no
-larger than a swing. `repair.flow_scores` and `repair.flow_targets` read the same loop by direction
-and speed instead, and `--repair auto` takes out the frames `flow_targets` names (above).
+上面的跳跃分数会计算一步的变化。 步行自己的步数因非常不同的
+数量而变化 - 一条腿在一帧中移动很远，一只种植的脚根本没有 - 所以在普通的
+上行走 大小读取名称快速摆动 下面的合成行走，五到十八个
+环的步骤，没有一个部分，与零件的移动方式相映成趣，没有比秋千更大的
+。 `repair.flow_scores`和`repair.flow_targets`按方向
+和速度读取相同的循环，`--repair auto`取出帧`flow_targets`名称 （上）。
 
-**What is read.** Each frame is a point of the loop's path: its coverage and its shading (luma
-times coverage) inside the union box, averaged down to a grid a third of the blur's size and
-blurred with a sigma of 3 % of the body height (`FLOW_BLUR`) — a shape moved an ordinary step still
-overlaps where it was, so a step is a short move along the path, not a jump to an unrelated
-picture. The box is read in nine windows, each half its width and half its height, at a stride of a
-quarter (`FLOW_GRID` 4), so a tail, a hand or a foot is whole in at least one window.
+**What is read.** 每帧都是循环路径的一个点：它的覆盖范围和它的阴影（Luma
+时间覆盖） 盒子，平均到一个网格的三分之一的模糊大小，
+模糊了体高的 3% (`FLOW_BLUR`) 的 sigma — 一个形状移动了一个普通的台阶
+与它所在的位置重叠，因此一步是沿着路径的短移动，而不是跳到不相关的
+图片的跳转。 盒子在九个窗口中读取，每个窗口的一半宽度和一半的高度，在
+四分之一的步幅（`FLOW_GRID` 4）中，因此一条尾巴、一只手或一只脚在至少一个窗口中是完整的。
 
-| Per frame t, per window | What |
+| 每帧 t, 每窗口 | 什么 |
 |---|---|
-| off the path | \|x(t+1) − 2 x(t) + x(t−1)\| / 2: how far the frame lies from the straight line between its two neighbours — the second difference, the acceleration of pose-from-video papers, and the error a straight in-between of the neighbours would make there |
-| usual step | the window's median step over the loop, and no less than the median of those over the windows (a window where little moves is not read on its noise) |
-| `off` | off the path over the usual step; a frame's `off` is its worst window's |
-| `turn` | there, the cosine between the step into the frame and the step out of it: below 0 the part goes back the way it came (1 where either step is still) |
-| `into`, `out` | there, the step into the frame and the step out of it, in the window's usual steps: a lurch is one far larger than the other |
+| 关闭路径 | \|X(t+1) − 2 x(t) + x(t−1)\| / 2：框架与两个邻居之间的直线相距多远——第二个差异，即视频中的姿势的加速，以及相邻之间的直接误差将造成 有|
+| 通常步骤| 窗口的中值步长，不小于窗口上的中间步长，不小于窗口中的中值（窗口少 移动不读其噪声）|
+| `off` | 在通常的步骤中关闭路径； 一帧的`off`是它最差的窗口的|
+| `turn` | 在那里，进入框架的步进和走出的步骤之间的余弦值：低于0的部分回到它的方式（1个步骤仍然是） |
+| `into`, `out` |在那里，步入框架和走出它的步伐，在窗口的常用步骤中：一个比另一个大得多的斜坡 |
 
-Off the path is direction and speed at once: |out − in|² = |in|² + |out|² − 2 |in| |out| cos θ.
-A part that moves on the way it was going, slow or fast, keeps it small; one that turns back, or
-lurches, makes it large. A part that slows to a stop and swings back (a leg at the end of its swing)
-turns back over small steps, and stays small.
+一次是方向和速度：|OUT − IN|² = |IN|² + |OUT|² − 2 |IN| |OUT| cos θ。
+一个在前进的方式上移动的部分，无论是慢还是快，都保持小； 回头的一种，或
+摇摇欲坠，使它变大。 一个减速到停止并向后摆动的部分（在秋千结束时的一条腿）
+在小台阶上转回，并保持小。
 
-**On its drawings.** A clip filmed on twos or threes shows each drawing for two or three frames
-(`sprite_gen/video/held.py`; section 4, "Held drawings — a take to film again"): a step of nothing, then a step of two, at every drawing — a lurch at
-every drawing, read frame by frame, and a median step that falls between the two kinds. The path is
-read on the drawings instead (`flow_drawings`): the hold is `held.measure`'s, read on the path's own
-steps as a ring, a frame whose step from the frame before it is under its boundary repeats that
-drawing, and every frame that shows a drawing reads the drawing's values. A loop drawn every frame is
-a drawing a frame. A loop whose only large steps are the steps into and out of a few jumps can read
-as held to `held.measure` — its ordinary steps the repeats, its jumps the drawings; on those drawings
-its jumps would read as ordinary steps, and a drawing made again would stand for every frame of a
-run of five. Its runs are not its hold, so a hold is taken only where at least three in four runs
-(`HELD_RUNS`) show their drawing for the hold, a frame more or less (a slip); the loop is otherwise
-read a drawing a frame. A held loop's runs are its hold by construction.
+**on 其图纸。** 两或三的剪辑显示两帧或三帧的每幅图
+（`sprite_gen/video/held.py`；第 4 节，“举行图纸——再次拍摄”）：一步一步，然后在每幅图纸上一步一步——在
+中的一个低谷，逐帧阅读，中位数 落在两种类型之间的步骤。 路径是
+读取图纸上的代替（`flow_drawings`）：保持为 `held.measure`，在路径上读取自己的
+步骤作为环，一个帧 在其边界下的框架中的步骤重复了
+绘图，并且显示绘图的每个框架都读取了绘图的值。 每帧绘制的一个循环是
+绘制一个框架。 一个唯一的大步是进出几步的循环可以读取
+以保持在 `held.measure` 的范围内——它的普通步骤重复，它跳转图纸； 在这些图纸上
+它的跳跃将被读作普通的步数，而重新绘制的图纸将代表
+五次运行。 它的运行不是它的保留，因此仅在四次运行中至少有三个
+(`HELD_RUNS`) 显示它们的绘图时，仅在四次运行中至少有三个显示它们的绘图，或多或少的框架（滑动）； 否则循环是
+读取绘图 A 帧。 一个保持循环的运行是它的结构。
 
-**Which frames.** `flow_targets` takes the worst drawing at or over `FLOW_LIMIT` (3.0) first. A
-group is one or two drawings in a row (`FLOW_SPAN`) that take it or lie beside it; its in-between is
-the straight line of the path from the drawing before the group to the drawing after, each drawing at
-its own time (the time rule above). Of the groups whose in-between brings every drawing from the one
-before them to the one after under the limit, the one taken is the one whose every drawing the
-in-between moves furthest (`move`: the least, over the group's drawings, of how far the in-between
-moves it in its worst window, in that window's usual steps). Those are the drawings off the flow;
-the drawings beside them read off only because a neighbour does, and a drawing the in-between
-hardly moves is not off at all. Ties go to the smaller result, then to the fewer drawings. The path
-then reads with that in-between and the next worst drawing is read. A group never takes, or is made
-from, a drawing a group before it took (two made frames side by side are made from each other), or
-one that shows a frame `fixed` names (the repair passes the frames already made, given way or
-refused). A drawing no group of up to two brings under the limit is `unfixed`.
+**哪些框架。** `flow_targets` 在或超过最糟糕的抽签 `FLOW_LIMIT` (3.0) 首先。 一种
+组是一排（`FLOW_SPAN`）中的一两幅图纸，可以将其放置在其旁边； 它的中间是
+的直线从组之前的绘图到绘图之后，每个绘图都在
+自己的时间（上面的时间规则）。 其中，在其中一幅图中，每幅画从一块
+到下限后的一组，其中的一幅是每幅绘制
+的最远移动的一组。 （`move`：在该组的图纸中，
+在最糟糕的窗口中移动它，在该窗口的通常步骤中）。 这些是流失的图纸；
+旁边的图纸只是因为邻居这样做而被删除，而在
+之间的绘图几乎没有移动。 领带的结果是较小的结果，然后是较少的图纸。 路径
+然后用中间读数和读取下一个最差的图纸。 一个组从不接受或制作
+，一个组之前绘制一个组（两个制作的框架并排是相互制作的），或者
+一个显示帧 `fixed` 的名称（ 维修通过了已经制造的框架，或者
+拒绝）。 不超过两个的图纸限制为 `unfixed`。
 
-| Off the flow | The group taken | Not |
+| OFF FLOW | 组采取 | NOT |
 |---|---|---|
-| one frame flung | that frame (on twos, the two frames that show it) | two frames with it: the in-between hardly moves the second |
-| two frames in a row flung together | both | the frame on either side of the pair: its in-between can bring the reading under the limit by smoothing the pair's edges, and leaves the pair standing — it moves half as far as the pair's own |
-| a part that snaps back at a wrap that does not close | the frame on one side of the wrap | two frames, which spread the snap over a frame the in-between moves two thirds as far |
-| two frames flung with one frame between them | each its own group, where the frame between reads under the limit once the first is made (flung 8 % of the body height on the synthetic walker) | flung farther (12 %), no group of up to two drawings straightens either while the other stands: the frames around them are `unfixed`, kept and named |
+| 一帧flang | 那个帧（两帧上显示它） | 两帧：中间几乎不移动第二个帧 |
+| 一行两帧串联 | 两个 | 对边的帧： in-between 可以通过平滑对边的边缘来使读数低于极限，并使该对站立 - 它的移动距离是对的 |
+| 一个包裹在一个包裹上不关闭 | 包裹的一侧的框架 | 两帧，将按键扩展到 帧之间移动三分之二的距离 |
+| 两帧在它们之间进行一帧抛掷 | 每个自己的组，其中 第一次制作后的框架之间的读数低于限制（合成步行者上的身体高度的 8%） | 飞得更远（12 %），最多两张图纸都没有拉直，而其他的则是：周围的框架： 它们是 `unfixed`，保存并命名为 |
 
-The straight line is a stand-in for the frames RIFE makes there: it says which frames to take out,
-not how the made frames will look.
+直线是 Rife 所做的帧的替身：它说要取出哪些帧，
+不是制作的框架的外观。
 
-Each group records its `frames` in play order, the `drawings` it takes (the frames that show each),
-its `neighbours` and each drawing's time `t`, the worst drawing's `off`, `turn`, `into`, `out` and
-`window` (fractions of the box, x0, y0, x1, y1), `move` and `off_after`; an `unfixed` entry its frames,
-the same readings and the best `off_after` a group reached. The record has `limit`, `span`, `blur`,
+每个组按播放顺序记录其 `frames`，`drawings` 所占用的帧（显示每个的帧），
+的 `neighbours` 和 每幅图的时间 `t`，最差图的 `off`、`turn`、`into`、`out` 和
+`window`（盒子的分数，X0，Y0，X1，Y1），`move`和`off_after`； 一个 `unfixed` 入口它的帧，
+相同的读数和一组达到的最佳 `off_after`。 记录有 `limit`、`span`、`blur`、
 `grid`, `hold`, `drawings`, `off_max_before` and `off_max_after`.
 
-**The limit.** On the synthetic walker of `tests/video/test_loop_flow.py` and its variants (measured
-2026-10-15), an ordinary loop reads at most 1.65 — drawn every frame with its quick swing faster or
-even, at 24 frames, with a tail swaying twice a cycle, or on twos. A frame whose tail is flung 5 % of
-the body height against its sway reads 2.8 to 4.1, by where the sway is; 8 % reads 3.7 to 6.4; 3 %
-reads 2.2, under the limit; a tail that runs a quarter of a cycle short snaps back at the wrap at 5.3,
-half a cycle short at 4.8. A part flung over the body reads less (1.8 to 2.2 at 5 %, 2.6 to 3.0 at
-8 %, where the tail crosses the torso): there the coverage does not change, only the shading. Two
-frames in a row flung as far are a plateau, each of its edges half as far off the path (2.2 at 5 %,
-3.4 at 8 %). `FLOW_LIMIT` 3.0 sits above every
-ordinary loop with room to spare: a frame is taken only where it plainly leaves the way.
+**The Limit.** 在 `tests/video/test_loop_flow.py` 的合成行走及其变体上
+2026-10-15），一个普通的循环最多读取 1.65 — 快速摆动的每一帧都画得更快，或者
+甚至，在 24 帧处，尾部每周期摆动两次，或两张。 尾部被甩的框架 5%
+身体高度相对于其摇摆，将 2.8 读到 4.1，在摇摆位置上； 8 % 将 3.7 读取到 6.4； 3%
+读取 2.2，限值； 在 5.3 的包裹处运行四分之一的周期短时间的尾部，
+4.8 短半周期。 在身体上翻转的部分读数较少（1.8 至 2.2 为 5%，2.6 至 3.0
+8 %，尾巴穿过躯干的地方：覆盖范围没有变化，只有阴影。 二
+一排中的帧是一个高原，它的每个边缘都离路径的一半远（2.2 5 %，
+3.4 为 8%。 `FLOW_LIMIT` 3.0 位于每个
+有空间的普通环路：仅在它明显离开的地方取一个框架。
 
-**The methods weighed.** The question — which frame of a sequence leaves its motion — has answers
-already; they were measured side by side on the synthetic loops above, each read in the same windows
-of the same blurred path, over the same usual step unless said otherwise.
+** 方法权重。** 问题——序列中的哪个框架留下了它的运动——有答案
+已经； 除非另有说明，否则它们是在上面的合成环路上并排测量的，每个都在相同的模糊路径的相同窗口中读取
+。
 
-| Method | Source | On the synthetic loops | Taken? |
+| 方法 | 源 | 合成环 | 采取？ |
 |---|---|---|---|
-| Size of a step (the jump score above) | section 2, above | the ordinary walks name 8 to 18 steps over 1.4; a frame flung 3 % reads 2.61, under an ordinary walk's 2.67 | no: it counts size, not direction |
-| **Second difference — the acceleration — on the drawings** | Kanazawa et al., "Learning 3D Human Dynamics from Video", CVPR 2019, section 6.1: the acceleration error, and where there is no ground truth "we simply report the acceleration" | ordinary ≤ 1.65; flung 5 % 2.8 to 4.1; flung 3 % 2.2 | **yes**: it is the error of the straight in-between, the repair's own question; Pillow and numpy |
-| Interpolation error, with RIFE as the interpolator (the optical-flow warping family) | Baker et al., "A Database and Evaluation Methodology for Optical Flow", IJCV 2011 (interpolation error); Lai et al., "Learning Blind Video Temporal Consistency", ECCV 2018 (temporal warping error) | the same ranks; ordinary up to 2.11, on the quickest swing | no: a RIFE call for every frame (about 3 s each on a CPU in the cloud, section 1), and flow is least sure on large, occluded and flat-coloured motion in 2D animation — AnimeRun (Siyao et al., NeurIPS 2022, table 2) measures RAFT's end-point error at 58 px over motions past 50 px and 35 px on occluded pixels, where a pop is |
-| Optical flow itself (Farnebäck; RAFT) | Farnebäck, SCIA 2003; Teed and Deng, ECCV 2020 | not run | no: OpenCV or PyTorch for the engine (a PyTorch RIFE was turned down for the same reason, section 1), and the weakness above |
-| A periodic (Fourier) curve fitted to each region's path | gait as a Fourier series: Cunado, Nixon and Carter, CVIU 2003 | ordinary up to 2.94; flung 3 % 2.23 | no: a quick swing and a slow plant need more harmonics than a one-cycle loop has frames to fit them with |
-| Constant-velocity prediction (a Kalman predictor) | Kalman, Journal of Basic Engineering, 1960 | ordinary up to 3.29; names the frame after the flung one | no: one-sided — the frame after a flung frame misses most |
-| Savitzky–Golay smoothing residual | Savitzky and Golay, Analytical Chemistry, 1964 | the same ranks at half the scale | no: a wider smoothing of the same second difference |
-| A Hampel test (median and MAD) of the acceleration | Hampel, JASA 1974; Leys et al., JESP 2013 | ordinary walks up to 10; flung 3 % 20 | no: an even walk's acceleration varies so little that its z has no fixed bound. The median stays, as the usual step |
-| Frame deletion and insertion by optical-flow consistency | Chao, Jiang and Sun, IWDW 2012 | not run | no: the same question for edited video, answered on flow (above) |
-| Outermost points (each row's outermost column) fitted on a periodic curve | — | not run on these loops | no: the outermost point of a row switches from one part to another (a foot leaving the row), a jump on an ordinary step |
+| 一步的大小（跳跃得分上方） | 第2节，上方|普通步行名称 超过 1.4 的 8 到 18 步； 一帧FLUNG 3%读取2.61，在普通步行的2.67 | NO：它计算大小，而不是方向|
+| **第二个差异——图纸上的加速度** | Kanazawa等人，“从视频中学习3D人体动力学”，CVPR 2019，部分 6.1: 加速度误差，在没有基本事实的地方“我们简单地报告加速度” | 普通≤ 1.65; 抛出 5 % 2.8 于 4.1; 抛出 3 % 2.2 | **对**：是正中间的错误，修复自己的问题； 枕头和麻木 |
+| 插值误差，Rife 为内插器（光流翘曲族） | Baker 等，“光流的数据库和评估方法”， IJCV 2011（插值错误）； Lai 等人，“学习盲视频时间一致性”，ECCV 2018（时间翘曲错误）| 相同等级； 普通到 2.11，在最快的挥杆上 | 否：每帧的 RIFE 调用（云中每个 CPU 约 3 秒，第 1 节），并且流量最不确定大、闭塞和 2D 动画中的平面彩色运动 — Animerun (Siyao et al., Neurips 2022, 表 2) 测量 58 px 上超过 50 px 和 35 px 的 58 px 的筏端点误差 遮挡像素，其中一个POP是|
+|光流本身（Farnebäck；Raft） | 法尔内贝克，SCIA 2003； TEED 和 DEENG, ECCV 2020 | 不运行 | 否：发动机的 OpenCV 或 PyTorch （出于同样的原因，PyTorch rife 被调低，第 1 节），以及上述弱点 |
+| 为各区域的轨迹拟合周期性傅里叶曲线 | 将步态表示为傅里叶级数，Cunado、Nixon 和 Carter，CVIU 2003 | 普通动作最多 2.94，突甩 3% 时为 2.23 | 快速摆动与缓慢落脚需要较多谐波，单周期的帧数不足以拟合 |
+| 恒速预测（卡尔曼预测器） | 卡尔曼，基础工程杂志，1960 | 普通至 3.29； 将帧命名为 | 后的帧：单侧 — 抛出帧后的帧错过最多 |
+| Savitzky–Golay 平滑残差 | Savitzky 和 Golay，分析化学，1964 | 在一半尺度上的相同等级 | NO：相同的第二次差的更广泛的平滑 |
+| 加速 | Hampel 的 Hampel 测试（中位数和 MAD），Jasa 1974； Leys 等人，JESP 2013 | 普通步行到 10； FLUNG 3 % 20 | 编号：偶数行走的加速度变化太小，以至于其 Z 没有固定界限。 中位数保持不变，作为通常的步骤 |
+| 按光流一致性删除和插入 | Chao, iWDW 2012 | 未运行 | 编号：编辑视频的相同问题，在流上回答（上图） |
+| 最外层点（每一行最外层） 安装在周期性曲线上 | — | 不在这些环上运行 | 否：一行的最外点从一个部分切换到另一个（一英尺离开行），在普通步骤上跳跃 |
 
-### The eased retime — a part that rushes on its way
+<a name="the-eased-retime--a-part-that-rushes-on-its-way"></a>
+### 缓和重计时的部分 - 一个匆匆忙忙的部分
 
-The flow reading names a frame that leaves the way a part is going. A part can keep its way and
-still jump: a tail that runs short of the cycle — swinging on a beat of its own, as a generated
-clip's tail can — rushes on at the wrap, covering in one step what it covers in eight elsewhere.
-Each frame there lies near enough the line between its neighbours that the flow reading lets it
-pass, or takes the frame at the wrap out and leaves the rush over two steps, half as fast and still
-far faster than the steps around it. `repair.surges` reads the speed itself, and a stage after the
-flow groups makes the frames either side of the rush again, at times that spread it.
+流读取指的是离开零件去路的框架。 一个零件可以保持它的方式，
+仍然跳跃：一条与周期相差的尾巴——挥动它自己的节拍，就像生成的
+夹子的尾部一样——在包裹时冲上去，一步一步地覆盖它 在其他地方的八个封面。
+每一帧都位于其邻居之间的足够的线路，以至于流读数让它通过
+或在包装处取出帧并离开 hush 两步，一半快且静止
+远远快于周围的步骤。 `repair.surges` 读取速度本身，并且
+流组后的一个阶段再次使帧的帧的两侧再次传播，有时会传播它。
 
-**The rush.** On the flow reading's own path, windows and usual steps, on the loop as the ghost and
-flow rounds left it: a run of one or two steps (`SURGE_SPAN`) whose mean step in a window is at
-least **3.0** usual steps (`SURGE_LIMIT`) and **3.0** times the mean of the three steps either side
-of it (`SURGE_RATIO`, `SURGE_AROUND`), and through which the part goes on the way it came — no
-drawing from the run's first to its last turns back (the flow reading's `turn` at least 0; a step
-that turns back is a frame flung, the flow repair's). Rushes are taken worst first by that ratio,
-none sharing a step. On the synthetic walker of the tests (measured 2026-10-17):
+**the rush.** 在流读取自己的路径、窗口和通常的步骤中，在循环中作为幽灵和
+流向左流：一步或两步（`SURGE_SPAN`）的运行，其平均步长为
+最少 **3.0** 常用步骤 (`SURGE_LIMIT`) 和 **3.0**乘以三步的平均值
+其中（`SURGE_RATIO`，`SURGE_AROUND`），以及通过它的方式进行的部分——不
+从运行的第一个到最后一个回转（流读数的 `turn` 至少为 0；一个步骤
+转身是一个框架，是流量修复的）。 按这个比例，匆忙首先被认为是最糟糕的，
+没有共享一个步骤。 关于测试的合成步行者（测量 2026-10-17）：
 
-| Loop | Largest step, usual steps | Largest run over 2 against the steps either side | Read |
+| 环 | 最大步数，常用步骤 | 相对于两侧的步长运行 2 个 | 读取 |
 |---|---|---|---|
-| ordinary — drawn every frame, at 24 frames, on twos | 2.1 to 2.4 | 1.9 to 2.2 | no rush |
-| a frame flung 5 % of the body height against the sway | 5.0 | 3.9 | not a rush: it turns back (the flow repair takes it) |
-| the tail 5 % of a cycle short | 3.8 at the wrap | 3.2 | a rush |
-| 8 % short | 4.9 | 4.4 | a rush |
-| a tenth short — the flow reading's 2.6, under its limit | 5.8 | 5.8 | a rush |
-| a quarter short — the flow repair makes a frame at the wrap, and two steps of 5.8 are left | 10.6 (7.2 after the flow repair) | 13.2 (6.6) | a rush |
+| 普通 — 每帧绘制 24 帧 | 2.1 至 2.4 | 1.9 至 2.2 | 无冲击 |
+| A 框架 FRUGG 5 % 的身高对抗摇摆 | 5.0 | 3.9 | 不急：它转身（流量修复） |
+| 尾部 5% A 循环短 | 3.8 包裹 | 3.2 | a rush |
+| 8 % 短 | 4.9 | 4.4 | A Rush |
+| 第十个短路 — 流量读数的 2.6，在其极限下 | 5.8 | 5.8 | A Rush |
+| 四分之一 - 流修复在包裹处形成一个框架，剩下的两个步骤 5.8 | 10.6 (7.2 流量修复后) | 13.2 (6.6) | A Rush |
 
-**The stretch.** Three or four drawings either side of the rush (`EASE_WIDTHS`), between the two
-drawings at its ends, which are kept: three a side for a one-step rush is six frames, four a side
-for a two-step one nine. It is made from the frames as filmed: a drawing the flow repair made
-inside it is made again (`supersedes`), never made from, and a stretch never ends on one. A stretch
-never holds a frame given way, refused, or read off the flow turning back. Four a side is taken
-only where it eases the part more than three by over 2 % (`EASE_SLACK`); one stretch a loop, the
-worst rush that has one. With the frames the ghost and flow rounds replaced, a stretch makes at
-most half the loop (`MADE_SHARE`): `video-loop-compare` reads no more than that back as the
-repair's (its source restoration, [loop comparison](loop-comparison.md)).
+**The Stretch.** 两侧的三或四张图纸（`EASE_WIDTHS`），在两个
+图纸之间 它的末端是保留的：一步冲刺的三个 A 侧是六帧，四个 A 侧
+用于两步一九。 它由拍摄时的框架制成：A 绘图 流动修复使
+再次制造（`supersedes`），从未制成，拉伸永不结束。 拉伸
+从来没有给定的框架，拒绝或读取回流。 仅在将部分超过 2% 的情况下放入
+的四个 A 侧 (`EASE_SLACK`)； 一个拉伸循环，
+最糟糕的高峰有一个。 换帧后，在
+中，一个拉伸使回路的大部分部分（`MADE_SHARE`）：`video-loop-compare` 读取的内容不超过
+修复（其源恢复，[LOOP 比较](loop-comparison.md)）。
 
-**The times.** How far the part has gone is the path of its coverage's centre inside each window
-that reads the rush, in px, through the frames as filmed: a centre moves as far as the part does,
-where the distance between two blurred states stops growing once they no longer overlap, and a
-rush split by it would come out faster in the middle than the search reckoned. Every frame of the
-stretch is given a time, on a grid of a twentieth of a step (`EASE_GRID`); of the timings that go
-forward and keep, in every step,
+**The Times.** 每个窗口内的覆盖中心的路径
+通过拍摄的帧：一个中心移动到零件的最远处，
+，两个模糊状态之间的距离在不再重叠时停止增长，而
+的冲击会在中间比 搜索计算。
+拉伸的每一帧在二十分之一的网格上给出一个时间（`EASE_GRID`）； 在
+前进和保持的时间中，在每一步中，
 
-- each body measure — the foot line's centre (`loop.foot_centre`) and the torso (below), x, and the
-  lowest solid row, y, the ground it stands on (`repair.drift_points`) — within the stretch's largest
-  step as it played, and half a pixel (`DRIFT_PIXEL` − `EASE_MARGIN`), drawn between the frames as
-  filmed, and
-- every other window of the flow reading — the rest of the body — within its own largest step in
-  the stretch, read on the line between the states of the frames as filmed: no leg or arm hurried
-  past what it did there (read again on the frames made, below),
+- 每个身体测量——脚线的中心（`loop.foot_centre`）和躯干（下）、X 和
+  最低实线 Y，它所在的地面 (`repair.drift_points`) — 播放时最大的
+  步长和半个像素 (`DRIFT_PIXEL`) − `EASE_MARGIN`），以
+  拍摄的帧之间绘制，以及
+- 的每个窗口中的其他窗口——身体的其余部分——在其自身最大的步骤中
+  拉伸，在拍摄时的帧状态之间的线上读取：没有腿或手臂
+  超过它在那里所做的事情（在制作的帧上再读一遍，下面），
 
-`repair.ease_times` takes the one whose largest change of the part's step from one step to the next,
-from the step into the stretch to the step out of it, is least (`accel`): the part speeds up and
-slows down as gradually as the body lets it, from the speed it came in with to the speed it goes on
-with — an ease in and out whose ends are its own. Of the timings within 2 % of that, the one nearest
-the frames' own times, so a frame the part does not need moved keeps its time.
+`repair.ease_times` 将零件的最大变化从一步到下一步，
+从步入拉伸到走出的步长，是最少的（`accel`）：
+逐渐减速，从它进入的速度到它在
+上的速度——一个轻松进出，它的末端是它自己的末端。 在 2% 以内的时间中，最近的一个
+帧的时间，因此不需要移动的一帧保持其时间。
 
-**The torso.** Drift is the body sliding or lifting off its line. A part that sways on its own beat
-— a tail, the hair's ends — pulls the body's mass along, and moving such a part is what the repair
-is for: that is not drift. The body's point is the torso, the head and torso the motion anchor
-tracks (`repair.Torso`): `auto_motion.discover` on the loop as cut finds the two regions the anchor
-would track — a part swaying on its own beat does not hold still enough to be chosen — and each frame
-is matched by the anchor's masked NCC within the anchor's own fine search (`motion_anchor.SEARCH_RADIUS`:
-14 px across, 28 down — a walk's bob lifts the head further than it sways) of where the loop's first
-frame has them, the two weighted as the anchor weights them (0.7 and 0.3), x to a fraction of a pixel
-on the parabola through the costs either side of the best. Where the anchor finds no such regions,
-or one of them reaches the edge of that search on a frame of the loop, the body's mass
-(`loop.body_centre`) stands in. The round records which (`torso`: `regions`, or
-`stand_in` and `why`), and reports the body's mass beside the drift either way, as information
-(`drift.body_mass`: its largest step over the stretch as it played, `bound`, and on the frames made,
-`moved`). The overlapped wrap below reads the same torso.
+**The Torso.** 漂移是身体滑动或抬离其线。 一个自拍的部分
+- 一条尾巴，头发的末端 - 拉动身体的质量，移动这样的部分是修复
+是为了：那不是漂移。 身体的点是躯干、头部和躯干运动锚
+轨道（`repair.Torso`）：循环上的`auto_motion.discover`
+将轨道——一个自行节拍的部分无法保持静止，无法选择——每一帧
+与锚点自己的精细搜索（`motion_anchor.SEARCH_RADIUS`：
+14 px 横跨，28 次下降 — 一个步行的 bob 将头部抬起比它摆动的更远）环路的第一个位置
+框架有它们，两个加权作为锚的权重（0.7 和 0.3），x 到像素的一部分
+在抛物线上通过成本的任何一方最好。 锚找不到这样的区域的地方，
+或者其中之一到达循环框架上的搜索边缘，即身体的质量
+(`loop.body_centre`) 代表 (`torso`: `regions`, 或
+`stand_in` 和 `why`)，并在漂移旁边报告人体的质量，作为信息
+（`drift.body_mass`：它在播放时的最大一步，`bound`，以及在制作的帧上，
+`moved`）。 下面的重叠包裹读取相同的躯干。
 
-**Made, then read again.** Each drawing not at its own time is made by RIFE between the two frames
-as filmed either side of its time, at that fraction of the way between them (in frames), and shown
-on every frame the drawing was; a time on a frame as filmed is that frame. One call a drawing made,
-at most nine, outside the three of the flow groups (`ease_calls`). The stretch is taken only where,
-on the frames made:
+**made，然后再读一遍。** 每幅图都不是在自己的时间通过两个帧之间的 rife 制作的
+作为其两侧的拍摄 时间，在它们之间（以帧为单位）的那部分，并在绘图的每一帧上显示
+； 拍摄的帧上的时间就是那个框架。 一幅图画，
+最多九个，在三个流组之外（`ease_calls`）。 拉伸仅在所作的帧上的
+上进行：
 
-| Read on the frames made | Refused for (`rejected_for`) |
+| 读取的帧上读取 | (`rejected_for`) |
 |---|---|
-| no made frame carries an interpolation fault (section 4) | `fault` |
-| no body measure — the foot line, the torso, the ground — moves in a step more than a pixel past the stretch's largest step as it played — the measures are read on whole pixels, the ground on a row (`drift`: `bound`, `moved`, `over`; the body's mass beside it, `body_mass`) | `drift` |
-| the part's largest step over the stretch falls (`part`) | `no gain` |
-| no frame of the stretch is read further off the flow than before and at or over its limit (`off_max`) | `off the flow` |
-| no rush is read in the stretch in a window the part does not rush in: the rest of the body was hurried | `a new rush` |
-| no window the part does not rush in steps further than its own largest step over the stretch as it played (`rest`: `windows`, `step_max_before`, `step_max_after`, in the usual steps of the loop the flow groups left, and `faster`) | `the rest faster` |
-| every window the part does not rush in steps, in each step of the stretch, as far as it did in that step as the loop played, to within a quarter of its usual step (`EASE_BEAT`; `beat`: `bound`, `off` per step in play order, its largest over the windows, and `off_max`) | `the body off its beat` |
+| NO MADE 帧承载插值故障 (第 4 节) | `fault` |
+| 无人体测量 — 脚线、躯干、地面 — 移动的步长超过了拉伸最大的像素 一步一步 — 对整个像素进行测量，在一排的地面上（`drift`：`bound`，`moved`，`over`；身体的质量旁边 它，`body_mass`）| `drift` |
+| 零件的最大步长 拉伸跌落 (`part`) | `no gain` |
+| 读出比之前和其限值更高的流量 (`off_max`) | `off the flow` |
+| 在窗口的拉伸中不读到 部分不冲进去：身体的其余部分都匆忙 | `a new rush` |
+| 无窗口 部分不会在播放时的最大步长上匆匆忙忙（`rest`： `windows`、`step_max_before`、`step_max_after`，在循环流中的流群组的常规步骤中，以及 `faster`) | `the rest faster` |
+| 每一个窗口部分不急于步进，在拉伸的每一步中，只要它在该步骤中进行循环播放，即可 在其通常步骤的四分之一内（`EASE_BEAT`；`beat`：`bound`，`off` 按播放顺序，最大的窗口，以及 `off_max`) | `the body off its beat` |
 
-A refused stretch keeps the loop as the flow groups left it; the loop keeps its length and every
-frame outside the stretch is as it was.
+a refected stretch 保持循环流体离开循环； 环保持其长度，并且在拉伸之外的每个
+框架都保持原样。
 
-**The body's beat.** A frame RIFE makes is the whole picture at one time, the legs, the arms and
-the head with the part. A time that gives the part's rush more steps gives the body the same: where
-the part is given its time the legs slow to a stop, and after it they hurry on. In such a frame the
-part's step and the body's are in the ratio they have at that time, so bounding the body's step
-below as well as above (the search bounds it only above) leaves the rush to spread by no more than
-the share of its own step the body may lose: a body held to three quarters of its step leaves the
-part three quarters of its rush. The stretch is
-therefore read on the frames made, step by step, against the loop as the flow groups left it: every
-window of the rest of the body steps as far as it did there, to within a quarter of its usual step,
-the walk's beat as `tests/video/test_loop_ease.py` reads it on a walker's legs (the centres of their
-colours, a quarter of their ordinary step). A window of the rest of the body can hold some of the
-part as well; a stretch that moved the part alone could be refused there, and the engine makes none —
-its frames are made whole. Every stretch the stand-in makes on the synthetic walkers is refused for
-it (below); the rush is recorded, `surge_after` names it, and the loop plays as the flow repair left
-it, its frames each made at their own time and the legs on their steps as filmed. A part spread
-apart from the body would have to be made apart from it, which this stage does not do.
+** 身体的节拍。** 一帧 rife 是一个画面，是一个时候的整个画面，腿、手臂和
+的头部。 给零件的冲刺更多步骤的时间赋予身体相同的时间：
+给定部分时间，腿部缓慢停止，然后它们匆忙继续前进。 在这样的框架中，
+部分的步骤和身体的比例是在他们当时的比例，因此在下方和上面（搜索边界仅限它）的范围内，将身体的步数界定为
+不超过
+身体可能会失去的一步的份额：一具身体的四分之三的步伐使
+部分的四分之三的部分匆忙。 拉伸是
+，因此，逐步阅读所制作的帧，与流体分组的循环相抵：车身其余步的每个
+窗口，直到其通常步骤的四分之一内，
+步行的节拍 `tests/video/test_loop_ease.py` 在步行者的腿上读取它（他们的
+颜色的中心，是他们普通步骤的四分之一）。 身体其余部分的窗户也可以容纳一些
+部分； 一个单独移动部件的拉伸可以在那里被拒绝，而发动机没有任何东西 —
+它的框架是完整的。
+IT （下图）拒绝了合成步行者的替身。 匆忙被记录下来，`surge_after` 将其命名，循环播放时，循环修复离开
+，每个帧在自己的时间制作，腿上的腿在拍摄时播放。 将
+与身体分开的部分展开必须与它分开，而这个阶段则没有。
 
-**The rest of the body, read again.** The search reads each window of the rest of the body on the
-line between the states of the frames as filmed. The frames made go the body's own way between
-them, and where a part moves far between two frames — a leg through its swing, two legs crossing —
-its window steps further than that line says, most where a step is stretched across a frame as
-filmed. So the bound is read again on the frames made, on the flow reading's own steps, and a
-stretch that goes past it in any window is refused whole: nothing is allowed over. Better readings
-from the frames as filmed alone were weighed and none holds. Against the stand-in's frames made at
-every time of the search on the 36-frame walker, over the steps a search step can take, a step each
-reading allows is made as much as 1.48 times the bound on the line, 1.39 times along the window's
-path through the frames, 1.35 times along it with a smoothly changing speed and 1.31 times with each
-step lengthened by the circle through its bend; and the stand-in's own speed integrated, the ceiling
-of every reading by speed, eases none of those walkers drawn every frame. Searching again with the
-frames made added to the frames as filmed does not settle either: after five tries those walkers
-were still refused.
+** 身体的其余部分，再读一遍。** 搜索读取
+线路上的其他身体的每个窗口 如拍摄的那样。 这些框架在
+之间行走，并且在两个框架之间移动的部分 - 一条腿通过它的秋千，两条腿交叉 -
+它的窗口比那条线更远 在
+拍摄时，在框架上拉伸。 因此，在制作的帧、流读数自己的步骤上再次读取绑定，并且在任何窗口中经过它的
+拉伸都被拒绝：不允许任何事情结束。 单独拍摄的帧中的更好读数
+被称重，没有任何东西。 每次在 36 帧行走器上搜索时，在
+上的替身帧上，通过搜索步骤可以采取的步骤，每个
+读数允许与 1.48 倍线上的界限，1.39 次沿窗口的
+路径通过帧， 1.35 沿着它的平稳变化的速度和 1.31 的时间，每个
+台阶都被圆的弯曲延长； 而替身的速度集成了，天花板
+的每一次读数，都无法缓解那些每一帧绘制的步行者。 再次搜索
+帧时添加到帧中的拍摄也不会解决：经过五次尝试后，这些步行者
+仍然被拒绝。
 
-| On the synthetic walker (the stand-in in-between of `tests/video/test_loop_ease.py`) | Part's largest step, on the frames made | Frames made | The rest of the body off its beat, at most (`beat`) · the legs off their steps as filmed, ordinary steps |
+| 在合成步行者上（中间的替身 `tests/video/test_loop_ease.py`) | 部分最大的步骤，在制作的框架上 | 制作的框架 | 身体的其余部分最多（`beat`） |
 |---|---|---|---|
-| 24 frames a cycle, the tail a quarter short, after the flow repair at the wrap | 5.3 → 3.4, no rush left | 8, at four a side, 8 calls | 1.52 · 2.70: refused |
-| 16 frames, 15 % short (under the flow reading's limit) | 3.6 → 1.7, no rush left | 6, at three a side, 5 calls | 1.35 · 2.00: refused |
-| 16 frames, a fifth short | 3.1 → 1.5, no rush left | 6, 6 calls | 2.42 · 2.63: refused |
-| 14 frames, 15 % short | 3.1 → 1.5, no rush left | 6, 6 calls | 1.60 · 1.50: refused |
-| 48 frames on twos, a quarter short, after the flow repair | 5.3 → 3.4 (on its drawings), no rush left | 8 drawings, 16 frames, 8 calls | 1.52 · 2.70: refused |
-| 36 frames, 5 % to 30 % short drawn every frame, 10 % to 30 % on twos | refused: the rest of the body 1.5 % to 19 % past its own largest step on the frames made | 6 to 9 calls | refused |
-| the flow repair alone, each frame made at its own time | | | the legs 0 off |
+| 24帧一个周期，尾部短一四分之一，在包裹上流修复后，| 5.3 → 3.4，不急左| 8，在四个a侧，8个调用| 1.52·2.70：拒绝 |
+| 16 帧，15 % 短（在流量读数的限制下） | 3.6 → 1.7，无急左| 6，在三个a侧，5个调用| 1.35·2.00：拒绝 |
+| 16 帧，第五个短 | 3.1 → 1.5，不急左| 6，6个调用| 2.42·2.63：拒绝 |
+| 14 帧，15 % 短 | 3.1 → 1.5，不急左| 6，6个调用| 1.60·1.50：拒绝 |
+| 48 帧两张，短四分之一，流量修复 | 5.3 → 3.4（在其图纸上），不急于左 | 8 幅图纸，16 帧，8 次通话 | 1.52 · 2.70：拒绝 |
+| 36 帧，每帧 5% 到 30% 短绘制，10% 30 % on twos | 拒绝：身体的其余部分 1.5 % to 19 % 超过其自己在帧上的最大步骤 | 6 到 9 调用 | 拒绝 |
+| 单独的流量修复，每一帧都在自己的时间制作 | | | 腿 0 关 |
 
-Every stretch of the stand-in is refused: the loop keeps the flow repair, `surge_after` names the
-rush, and the calls the stretch made are spent. Up to 2.45.0 the first five were taken, and their
-legs stopped where the tail was given its time. On a Mac's GPU a call is a
-second or so; on Modal's CPU, `rife-v4.6` with `-x -z`, twelve to thirty seconds a
-280 × 520 frame (section 1), so a loop that rushes costs two to four and a half minutes more, and a
-loop that does not, nothing.
+每一个站立都被拒绝：循环保持流量修复，`surge_after`命名
+匆忙，拉伸的呼叫就花掉了。 前五个是2.45.0，他们的
+腿停在尾巴的位置。 在 Mac 的 GPU 上，呼叫是
+秒左右； 在Modal的CPU上，`rife-v4.6`带`-x -z`，十二到三十秒A
+280 × 520帧（第1节） 还有半分钟，还有一个没有，什么都没有的
+循环。
 
-`jump_repair` carries `surge` (the worst rush on the loop the flow groups left: `from`, `to`,
-`steps`, `frames`, `windows`, `ratio`, `speed`, `around`), `surge_after` (on the loop as it now
-plays, or `null`), and `ease_skipped` where a rush was read and no stretch was made (`no
-interpolator`, `the stretch would leave more than half the loop made`, `the frames around it were
-given way, refused, or flung against the way`, `no timing keeps the body in bound`). The round `why: ease` carries the
-`surge` it eased, `width`, `anchors` (the frames kept at its ends), `frames` and `drawings` (the
-stretch in play order), `sources` (the frames as filmed it was made from), `supersedes`, `span`
-(frames from anchor to anchor), `made` (per drawing: `frames`, `time` and `own` in frames from the
-first anchor, `from`, `t`, `proposal`, `faults`, `look`), `accel` (`before`, `chosen`), `part`
+`jump_repair` 承载 `surge`（循环流中最差的流量组：`from`，`to`，
+`steps`、`frames`、`windows`、`ratio`、`speed`、 `around`），`surge_after`（循环上循环
+播放，或`null`）和`ease_skipped` 拉伸（`no
+interpolator`, ` 拉伸将留下超过一半的循环 made`, ` 周围的帧是
+给定的，拒绝， 或对 way`, `no 定时保持身体在 bound`). The round `why: easy` 携带
+`surge` 的方式， `width`、`anchors`（保持在其末端的帧）、`frames` 和 `drawings`（
+的播放顺序）， `sources`（拍摄时的帧），`supersedes`，`span`
+（从锚到锚的帧），`made` （每幅图：`frames`、`time` 和 `own` 帧中的
+第一锚，`from`，`t`，`proposal`，`faults`，`look`） `accel`（`before`，`chosen`），`part`
 (`windows`, `step_max_before`, `step_max_after`), `rest` (`windows`, `step_max_before`,
-`step_max_after`, `faster`), `beat` (`bound`, `off`, `off_max`), `drift`, `off_max`, `calls`, `faults`, `look` and `outcome`, and
-`replaced` or `rejected_for`. The record's `replaced` holds the frames it changed, the
-seam gate reads the rendered cells, and the summary names them (`eased`). Without RIFE the rush is
-cut as filmed with a warning line (`why`: "RIFE not installed — the rush cut as filmed"), and
+`step_max_after`， `faster`）、`beat`（`bound`、`off`、`off_max`）、`drift`、 `off_max`、`calls`、`faults`、`look`和`outcome`和
+`replaced` 或 `rejected_for`。 记录的 `replaced` 保存其更改的帧，
+接缝门读取渲染的单元格，摘要将它们命名为 (`eased`)。 没有激情的是，
+切割成了警告线（`why`：“Rife not installed — the rush cut in the filmed”）和
 `--repair on` refuses.
 
-### The overlapped wrap — a part on its own beat that no cut of two steps closes
+<a name="the-overlapped-wrap--a-part-on-its-own-beat-that-no-cut-of-two-steps-closes"></a>
+### 重叠包裹——一个单独的部分 击败两步不切断
 
-A walk cut two steps long by the clip's crossings ([the step
-count](#the-step-count--two-steps-read-off-the-clips-crossings), section 3) closes for the legs. A
-part on a beat of its own — a tail swinging round every 41 frames on a walk of 26 — closes on no cut
-of two steps: the cut's last frame and its first show it in two places the clip never filmed side by
-side, and the seam gate refuses every one. Cutting again does not help, and the eased retime does not
-reach it: where the part turns back at the wrap, the frames there read off the flow against the way,
-which the retime never eases over.
+A WALK 由夹子的交叉处剪断两步长 ([The Step
+COUNT](#the-step-count--two-steps-read-off-the-clips-crossings)，第 3 节）为腿部关闭。
+零件在自己的节拍上每 41 帧摆动一个尾部，在 26 个行程中关闭 - 关闭
+两个步骤：切割的最后一帧和第一次显示 将夹子放在
+一侧从未拍摄过，接缝门拒绝每一个。 再次切割无济于事，而简化的重新计时没有
+到达它：零件在包裹处转回，那里的帧读出逆向的流动，
+，重计时永远不会缓解。
 
-The clip goes on past the cut. Its frame a cycle after one of the cut's shows the legs at the same
-point of the walk, and the part where the clip carried it. `video-loop --anchor motion-auto` makes the
-frames beside the wrap again between the two (`repair.overlap_wrap`), before the jump repair: the wrap
-then plays a step the clip filmed, and the part goes over from the clip's way to the cut's over those
+剪辑经过切割。 它的框架在其中一个切口显示腿位于步行的同一
+点以及夹子携带它的部分之后的框架。 `video-loop --anchor motion-auto` 使
+帧在两人之间再次包裹（`repair.overlap_wrap`），跳转前修复：包裹
+然后播放片段， 并且该部分从剪辑到切割的方式超过那些
 frames.
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么 |
 |---|---|---|
-| When | `--repair auto` or `on`, and `--overlap-wrap on` (the default); a cut whose two steps the clip's crossings show (`cycle.steps.by: crossings`) and whose wrap the gate reads over `--seam-max` on its frames as corrected (`loop.wrap_on_cells`) | the legs close; what does not is a part on its own beat. A cut whose steps are not counted keeps the gate's word |
-| The frames a cycle apart | the clip's frame a cycle after each of the cut's first frames (`after`), or before each of its last (`before`), one past the widest run, as far as the clip after its lead-in holds them; each moved by the analysis translation between the two — the drift the clip walks over a cycle — and corrected as its cut frame was (`loop.cycle_apart`) | placed where the cut frame is, the in-between moves the part, not the body |
-| How many | four frames, then six, eight, ten and twelve (`OVERLAP_WIDTHS`), never past half the loop (`MADE_SHARE`), on the side whose frames a cycle apart differ least from the cut's over the run | the fewer made, the more of the loop is the clip's own; a longer run where a shorter one rushes the part or leaves the body no room, its weights going over in smaller steps |
-| Each frame | made by RIFE between its two frames of one time — the late (the clip's frame a cycle after, or the loop's own before the wrap) and the early (the loop's own, or the clip's frame a cycle before) — at the weight of the early the search chooses (`repair.overlap_weights`, below), and read with RIFE's sixteen single passes for a part torn (`rife.Rife.read`, `repair.overlap_frame`, below); a weight of 0 or 1 shows that frame whole, no call, and a frame at one weight is made once, whatever the run | each frame at its own time, the legs where they were on both; next to the wrap near the frame that continues the clip across it |
-| The weights | in play order, from 0 at the frame before the run to 1 at the frame after it, never going back, on a grid of a twentieth: of those that keep every window of the rest of the body within its own largest step over the stretch as the loop plays it and every body measure within the stretch's largest step and half a pixel (below), read on the line between the two frames' states, the one nearest the ease in and out x²(3 − 2x), x = p/(width + 1) at the run's p-th frame (`repair.overlap_weight`) | the part goes over in an ease in and out, held off it only in the steps where the body has no room: a window that closes all but a step still moves by what it differs a cycle apart, and a weight that moves there pushes it past its own step |
+| | `--repair auto` 或`on`，`--overlap-wrap on`（默认值）； 剪辑交叉显示的两个步骤（`cycle.steps.by: crossings`）和其包裹在其帧上读取`--seam-max`的切割（`loop.wrap_on_cells`） | 双腿闭合； 没有的是自己节拍的一部分。 不计数的切割保持门的字 |
+| 帧间隔 | 剪辑的帧 在每个切割的第一帧（`after`）之后或在其最后一个帧之前一个周期 （`before`），超过最广泛的运行，就其导入后的剪辑而言； 每一个都被两个人之间的分析转换移动——剪辑在一个循环中行走——并按照它的切割框架（`loop.cycle_apart`） | 放置在切割框架所在的位置进行校正，而不是移动部分，而不是 车身 |
+| 多少个 | 四帧，然后是六、八、十和十二（`OVERLAP_WIDTHS`），从未超过一半 循环 (`MADE_SHARE`)，在其帧分开的一侧与切割不同的一侧 | 越少，循环越多是剪辑自己的； 较短的部分冲过零件或使身体没有空间的更长的运行时间，其重量以较小的步长进行 |
+| 每帧 | 由 RIFE 在其两帧之间形成 - 后期（剪辑的帧后一个周期，或循环之前的循环）和早期（循环的自己，或 剪辑的框架之前） — 在搜索选择的早期权重（`repair.overlap_weights`，下图），并使用 Rife 的 16 次单次传球来读取零件撕裂（`rife.Rife.read`， `repair.overlap_frame`，下）； 重量为 0 或 1 表示整个帧，没有调用，一个重量的框架一次，无论运行 | 在其自身的时间，它们都在两个位置； 紧接着在其上延续夹子的框架的包裹旁边 |
+| 权重 | 在播放顺序中，从运行前的帧中的 0 到在它之后的帧中的 1，从不回去，在 20 分之一的网格上： 将身体其他部分的每个窗口保持在其自身最大的步骤中，因为循环播放它，并且每个身体测量伸展的最大步长和半个像素（下图），读取两个帧状态之间的线，最接近的一个是最接近的进出 x²(3 - 2x), x = p/(width + 1) 在运行的 p-th 帧 (`repair.overlap_weight`) | 零件在轻松进出时进行，仅在身体没有没有的步骤中阻止它 房间：关闭除一步以外的所有物体的窗户仍会移动，并移动到那里的重量将其推过自己的步长 |
 
-The stretch runs from the frame before the run to the frame after it, the wrap inside, and the body is
-held to it as the loop plays it — the eased retime's bound, on the same torso ([the
-torso](#the-eased-retime--a-part-that-rushes-on-its-way) above), never on the clip's frames a cycle
-apart. A made frame next to the wrap stands near the clip's frame a cycle on: the part going over
-pulls the body's mass, which is the move the run is made for, reported and not held
-(`drift.body_mass`); a torso the clip's frame a cycle on shows elsewhere — the clip walked on over the
-cycle — would slide, and the bound holds such a frame toward the cut's own, the wrap then closing only
-as far as that lets it. The run is taken only where, on the frames made:
+拉伸从框架运行到帧后 它，里面的包裹，身体是
+，当循环播放它时，它被固定在它的同一躯干上（[the
+torso](#the-eased-retime--a-part-that-rushes-on-its-way) 以上），切勿在剪辑的帧上分开一个周期
+。 包裹旁边的一个制作框架在夹子框架附近站立：部分经过
+拉动身体的质量，这是跑步的目的，报告和不保持
+(`drift.body_mass`)； A Torso Clip 的框架 A Cycle on 在其他地方显示 - 夹子在
+循环上行走 - 将滑动，绑定将这样一个框架朝向切割，包裹然后仅关闭
+它。 仅在所作帧上进行运行：
 
-| Read on the frames made | Refused for (`rejected_for`) |
+| 读取的帧 | 被拒绝 (`rejected_for`) |
 |---|---|
-| no made frame carries an interpolation fault (section 4), a part torn among them (`torn`, below); the frames are made the weight nearest a half first, and the first with a fault ends the run, the rest of it not made (`unmade`) | `fault` |
-| the seam gate's reading passes | `seam` |
-| the loop, played round three times, still covers two steps: the crossings read on it, its middle turn judged `two` (`loop.ring_steps`) | `steps` |
-| no body measure (`repair.drift_points`: the foot line, the torso, the ground) moves in a step more than a pixel past the largest step of the stretch as the loop plays it | `drift` |
-| the part — the windows of the flow reading where the frames a cycle apart differ by a usual step or more somewhere in the run (`OVERLAP_APART`) — steps no further than it did over the stretch as the loop played it | `no gain` |
-| no rush the loop did not have is read across the stretch (`repair.surges`) | `a new rush` |
-| no window of the rest of the body steps further than its own largest step over the stretch as the loop plays it | `the rest faster` |
-| no frame of the stretch is read further off the flow than before and at or over its limit | `off the flow` |
+| NO MADE Frame 带有插值故障（第 4 节），其中一部分被撕裂（`torn`，以下）； 框架的权重最接近一半，第一个有故障结束运行，其余的未制作 (`unmade`) | `fault` |
+| 接缝门读数 | `seam` |
+| 循环，玩了三圈，还覆盖了两个步骤：交叉读取它，它的中间回合判断`two`（`loop.ring_steps`） | `steps` |
+| 无人体测量（`repair.drift_points`：脚线， 躯干，地面）在循环播放时超过一个像素的步长超过一个像素，因为循环播放它 | `drift` |
+| 部分 - 流读数的窗口，其中一个周期分开的一个通常的步骤或更多的位置在运行中的某处（`OVERLAP_APART`） - 步数不比在 循环播放了 | `no gain` |
+| 没有 rush 循环没有被读取 (`repair.surges`) | `a new rush` |
+| 没有其他车身步进的窗口 超出其自身最大的一步，因为循环播放它 | `the rest faster` |
+| 读取比之前和其限制的流量更远的流量 | `off the flow` |
 
-The first run taken ends the search; where none is, the cut is kept as filmed and the gate refuses it
-as before. The jump repair after it makes nothing from, beside or again over a frame it made
-(`jump_repair.overlapped`); a filmed ghost beside one gives way to the filmed frame on its other side.
-A loop drawn on twos or threes is not overlapped: a frame made beside the wrap would split a drawing.
+第一次运行结束搜索； 如果没有，切割是像以前一样保存的，而大门则像以前一样拒绝它
+。 跳跃修复后，它在框架旁或再在一个框架上做
+(`jump_repair.overlapped`)； 旁边的一个拍摄的幽灵让位于另一侧的拍摄框架。
+两个或三张的循环不重叠：在包裹旁边制作的框架将分割绘图。
 
-**A part torn.** A frame made between two frames a cycle apart bridges the part's whole move in one.
-Where the part swings over a smaller one — a tail across a hand — RIFE's flow drags the small part apart
-with it, and on art painted without a line no other reading sees it (section 4, "A part torn"). So each
-frame the run makes is read with RIFE's sixteen single passes as well, and a frame they disagree on over
-a part is refused (`torn`). The frame nearest a half is made first, where the part's move is bridged
-furthest; the first frame refused ends the run. A clip whose part crosses another on every run is
-refused the overlapped wrap and kept as filmed, for the gate to refuse: a torn hand is not delivered.
-On the file's third walker — painted without a line, seen from behind, 480 × 640, its big tail swung
-from 48 to −8 degrees across its hand between two frames a cycle apart — `rife-v4.6`'s frames at
-weights 0.5 and 0.7 read 0.44 and 0.26, over the 0.21 that names a part torn, with no other fault;
-swung 10 degrees past no hand, its frames at 0.3, 0.5 and 0.7 read 0.04 at most. `rife-v4.25`'s frame
-at 0.5 drags the hand apart too and reads 1.0; at 0.7 it keeps the hand whole, its fingers their own
-colour, and reads 0.12 (measured 2026-11-01). Its tail there fades over the legs, which no reading
+**A Part Torn.** 两帧之间的框架 A Cycle Apart 将零件的整个移动合二为一。
+零件在一个较小的部分上摆动——一条尾巴上的尾巴——Rife 的流动将小部分与它拖在一起
+，在没有线条的艺术画中没有其他读数看到它（第 4 节， “被撕裂的部分”）。 因此，运行的每个
+帧也被读取了 rife 的 16 个单次传递，并且他们在
+上不同意的帧被拒绝（`torn`）。 最接近一半的框架是首先制作的，其中零件的移动是桥接
+最远； 第一帧拒绝结束运行。 每次跑步时部分与另一个相交的夹子是
+拒绝重叠的包裹并保持在拍摄中，以便大门拒绝：一只手被撕裂的手没有交付。
+在文件的第三个步行者上 — 画无线，从后面看，480 × 640，它的大尾巴在两帧之间的手之间从 48 度向 -8 度摆动
+一个周期分开 — `rife-v4.6` 在
+的帧中权重 0.5 和 0.7 读取 0.44 和 0.26，在 0.21 上，将部分撕裂，没有其他故障；
+摆动了 10 度，其帧在 0.3、0.5 和 0.7 中最多读取 0.04。 `rife-v4.25` 的帧
+在 0.5 上也将手拖动并读取 1.0； 在 0.7 它保持手的完整，手指自己的
+颜色，并阅读 0.12 （2026-11-01 测量）。 它的尾巴在腿上褪色，没有读数
 refuses.
 
-On the walker of `tests/video/test_loop_overlap.py` — seen from the front, 26 frames a cycle, its
-tail swinging round on a beat of 41 frames, 73 frames, with the stand-in in-between (measured
+对步行者 `tests/video/test_loop_overlap.py` —从正面看，一个周期26帧，它的
+尾随摆动 41 帧，73 帧，带中间位（测量
 2026-10-18):
 
-| The cut 29/26 | Seam gate (2.0) | Jolt index | The loop played round |
+| 切割 29/26 | 接缝门(2.0) | JOLT 索引 | 循环播放 |
 |---|---|---|---|
-| as filmed; every cut of two steps the gate was asked reads 6.0 to 6.2 | 6.23 | 0.71 | two steps |
-| the jump repair alone: the flow repair takes the frame at the wrap, and the tail turns back there (turn −0.91), so the retime eases nothing | 3.17 | 0.44 | two steps |
-| overlapped: four frames after the wrap refused (`a new rush`), six taken at the ease (weights 0.05, 0.2, 0.4, 0.6, 0.8, 0.95) | 1.04 | 0.30 | two steps |
+| 拍摄； 每切两步 门被问 将 6.0 读为 6.2 | 6.23 | 0.71 | 两步 |
+| 包边的边框，尾部转回去（转 −0.91），因此重定时没有任何 | 3.17 | 0.44 | 两步 |
+| 重叠：包装后四帧 （`a new rush`），六个轻松取（权重0.05，0.2，0.4，0.6， 0.8, 0.95) | 1.04 | 0.30 | 两步 |
 
-The file's second walker tells the part from the torso: a tuft of 30 px on a short tail bobs up and
-down on the loop, the walker in its place, and drops at the wrap (3.41 at the gate); a cycle on, the
-clip carries the tuft on its bob and 8 px aside a frame.
+文件的第二个行走者从躯干告诉部分：一簇 30 像素的短尾部
+在环上，行者在它的位置，并在包裹处掉落（3.41 在门口）； 循环开启时，
+夹将簇生在其鲍勃和 8 像素旁边。
 
-| The second walker | The run | Seam gate (2.0) | Torso, largest step (stretch → made) | Body's mass (stretch → made) |
+| 第二个步行者 | 运行 | 接缝门 (2.0) | 躯干，最大步（拉伸→制造） | 车身质量（拉伸→制造）|
 |---|---|---|---|---|
-| the tuft alone carried over | four frames at the ease (0.1, 0.35, 0.65, 0.9) taken, 4 calls | 3.41 → 1.53 | 0.03 → 0.05 | 0.71 → 3.95, reported |
-| the whole walker also 3 px aside a cycle on (its torso slides) | every run of four to twelve held at 0.85 of the cut's own frame next to the wrap, all refused (`seam`), 15 calls | 3.41 → 3.04 to 3.15 | 0.03 → 0.05 at most | 0.71 → 1.96 to 3.91 |
+| 仅簇绒一串带过| 四帧轻松（0.1、0.35、0.65、0.9） | 3.41 → 1.53 | 0.03 → 0.05 | 0.71 → 3.95，报告|
+| 整个步行者还可以 3 px 开启循环（它的躯干滑动） | 每次四到十二次举行 0.85 在包裹旁边的剪裁自己的框架中，都拒绝了（`seam`), 15 通话 | 3.41 → 3.04 于 3.15 | 0.03 → 0.05 最多 | 0.71 → 1.96 到 3.91 |
 
-The report's `wrap_overlap` carries `seam` (the reading that asked for it), `seam_max`, `widths`,
-`calls` (the frames made), and each try in `tries` — `side`, `width`, `frames`, `stretch`, `part`
-(`windows`, `apart`), `eased` and `off_ease` (the ease and how far the weights left it), `weights` (those
-the search chose), `made` (per frame made, in play order: `frame`, its weight `t`, `proposal` with its
-`torn`, `faults`, `look`) and `made_order` (the frames in the order made); where a fault ended the run,
-`unmade` (the frames it did not make), `faults`, `look`, `outcome` and `rejected_for` (`fault`); where the
-run was made whole, `shown` (the frames shown otherwise than as cut), `seam`, `steps`, the part's
+报告的 `wrap_overlap` 携带 `seam`（读数 对于它），`seam_max`，`widths`，
+`calls`（制作的帧），以及每次尝试 `tries` — `side`、`width`、`frames`、`stretch`、`part`
+（`windows`、`apart`）、`eased`和`off_ease`（权重的易用性和多远），`weights`（那些
+搜索选择），`made`（每帧，播放顺序：`frame`，其重量 `t`，`proposal`
+`torn`、`faults`、`look`）和`made_order`（按顺序排列的帧）； 故障结束运行时，
+`unmade`（其未制作的帧）、`faults`、`look`、`outcome` 和 `rejected_for`（`fault`）； 其中
+运行的整体，`shown`（除切除外的帧），`seam`，`steps`，零件的
 `step_max_before` and `step_max_after`, `rest` (`windows`, `step_max_bound`, `step_max_after`, `faster`),
-`drift`, `off_max`, `rushes`, `faults`, `look`, `outcome` and `rejected_for` (`no weighting keeps the
-body in bound` where the search found none and nothing was made); where a run was taken, `side`,
-`width`, `frames` (those shown otherwise than as cut) and `seam_after`; `interpolator`, with the binary's
-calls (`binary_calls`) where RIFE was located for it; and `skipped` where none was tried (drawn on twos, a loop too short
-for a run that leaves half of it filmed, the clip holds no frames a cycle from the cut's beside the wrap,
-no interpolator, turned off by `--overlap-wrap off`). The summary names it; a `warning:` line names the frame that ended each run refused for
-a fault ("fault (torn at frame 3, the rest not made)"). A made frame
-that cross-fades two drawings inside its outline is kept and named in a `warning:` line, as for the
-jump repair. Without RIFE the wrap is cut as filmed with a warning line (`why`: "RIFE not installed —
-the wrap cut as filmed"), and `--repair on` refuses. Each frame made costs the binary 34 calls (the frame
-as every call makes it, and its sixteen passes in colour and coverage), a frame at one weight made once,
-whatever the run; a run ends at its first fault, the frames past it not made, so a wrap whose every run
-is refused for a part torn costs the frames each run makes up to its first torn one, and one whose every
-run is made whole and refused for something else at most forty frames, outside the jump repair's — the
-first walker above takes ten frames, the second four where it is taken and fifteen where its torso slides.
+`drift`、`off_max`、`rushes`、`faults`、`look`、`outcome`和 `rejected_for` （`无权重保留
+bound` where the search found none and nothing was made); where a run was taken, `side 中的身体，
+`width`、`frames`（以切除的方式显示）和 `seam_after`； `interpolator`，带有二进制
+呼叫 (`binary_calls`) 为它所在的位置； 和 `skipped` 没有尝试过的地方（两张，一个循环太短
+对于将一半拍摄下来的跑步，剪辑在包裹旁边的剪裁上没有任何帧，
+没有插值器，由 `--overlap-wrap off` 关闭）。 摘要命名它； `warning:` 行命名结束每次运行的帧
+故障（“故障（在第 3 帧撕裂，其余未完成）”）。 一个制作的框架
+交叉淡化其轮廓内的两幅图纸，并以 `warning:` 线命名，至于
+跳跃修复。 没有 rife，包裹被切割成一条警告线（`why`：“Rife not installed —
+包裹切割时”），`--repair on`拒绝，每一帧都花费了二进制34次调用（帧
+每一次呼唤，以及它的十六种颜色和覆盖范围），一个重量一次的框架，
+无论运行如何； 运行在它的第一个故障时结束，经过它的框架没有制作，所以一个包裹，它的每一次运行
+被拒绝的部分被撕裂的成本 每次运行构成的框架构成了它的第一个撕裂的帧，并且每个
+运行都是完整的，并且在跳跃维修之外最多 40 帧的情况下被拒绝
+第一个步行者在上面的第一个步行者需要十帧，第二个行走器被占用，十五帧和它的躯干滑动的十五帧。
 
-**Turned off.** Where RIFE runs on a CPU, those calls take minutes a frame: on two CPU cores with the
-augmentation off (`rife-v4.6`, `SPRITE_GEN_RIFE_TTA=`), a frame of a 960 × 960 synthetic walker took 160 to 174 s, its
-sixteen passes nearly all of it — so a wrap refused for a part torn at its first frame costs minutes a run,
-and one made whole up to forty frames. A caller that stops the loop at a deadline would stop it there, and
-the loop would not fail on its own seam. `video-loop --overlap-wrap off` turns the overlapped wrap off
-alone: nothing is read or made for it, `wrap_overlap` says so (`skipped`: "turned off (--overlap-wrap
-off)", no `tries`, `calls` 0) with the `warning:` line every skipped wrap has, and the gate refuses the cut
-as filmed, the loop failing on its seam as where every run is refused. The jump repair, the eased retime and
-the gate are as with it on; `--repair off` turns it off with the rest.
+**turned.** 在 CPU 上运行的 rife 上，这些调用需要几分钟一帧：在
+增强的两个 CPU 内核上 （`rife-v4.6`，`SPRITE_GEN_RIFE_TTA=`），一个960×960合成行走的框架，用了160到174秒，它的
+几乎全部通过了16次传球 ——因此，在第一帧中撕裂的部分需要几分钟的时间，
+和一个包裹起来，最多只有 40 帧。 在截止日期前停止循环的呼叫者将在那里停止它，并且
+循环不会在其自己的接缝上失败。 `video-loop --overlap-wrap off` 单独关闭
+：没有任何东西被读取或制造， `wrap_overlap` 这么说（`skipped`：“关闭（--overlap-wrap
+OFF), 无 `tries`, `calls` 0) 每个跳过的包裹都有 `warning:` 线 像拍摄一样拒绝切割
+，环路在接缝处失效，因为每次运行都被拒绝。 跳跃维修，简化的重新计时和
+门与它一样； `--repair off` 将其与其余部分关闭。
 
-### The part pop: a hand or a foot that jumps at the wrap
+<a name="the-part-pop-a-hand-or-a-foot-that-jumps-at-the-wrap"></a>
+### 部分 pop: 跳跃的手或脚
 
-The flow reading reads a walk loop in nine windows, each half the body's box across and down (`FLOW_GRID` 4), on the body's coverage and shading blurred by 3 % of the body height (`FLOW_BLUR`). The surge reading ([the eased retime](#the-eased-retime--a-part-that-rushes-on-its-way)) reads the same windows.
+流读数在九个窗口中读取一个行走循环，每个车身的一半是横跨和向下的 (`FLOW_GRID` 4)， 在身体的覆盖和阴影上模糊了体高的 3% (`FLOW_BLUR`)。 浪涌读数 ([THEEDED RETIME](#the-eased-retime--a-part-that-rushes-on-its-way)) 读取相同的窗口。
 
-A part the size of a hand that jumps a few per cent of the body height at the wrap (the step from the loop's last frame to its first) and stays there passes both, for three reasons: first, the window is far larger than the hand, and its usual step is set by the tail and the legs that pass through it; second, the flow's `off` is half the change of a step, so a part that jumps once and goes on reads at half; third, the distance between two blurred states stops growing once the part is further than the blur from where it was, so even a window the size of a hand reads such a jump under the surge reading's speed limit of 3.0 usual steps.
+一个手的大小，在包裹处跳动身体高度的几％（从循环的最后一帧到第一个框架的步骤）并保持在那里的部分，原因是两个：首先，窗口远大于手，以及通常的步骤 由尾巴和穿过它的腿设置； 其次，流的 `off` 是一步的变化的一半，所以跳一次和继续的部分读到一半； 第三，两个模糊状态之间的距离在零件比模糊的地方更远时停止增长，因此即使是手大小的窗口，也可以在 3.0 的浪涌读数的速度限制下读取这样的跳跃。
 
-Windows small enough to see the hand (a grid of 8 or 12, or windows the size of a hand) do read the jump, but they read many of the loop's ordinary steps over the same limits too.
+小到足以看到手的窗口（8 或 12 的网格，或手大小的窗口）确实会读取跳转，但他们也读取了许多循环的普通步骤，超过了相同的限制。
 
-Synthetic evidence in `tests/video/test_loop_part_pop.py` shows the failure: a walker seen from the side, 36 frames a cycle, with a forearm held out in front ending in a fist. Its fist slips 2.5, 3.5 or 5 % of its height over the loop and jumps back at the wrap. The flow reading names no frame (1.46 off the flow at most against the limit 3.0) and the surge reading names no rush. The part reading below names the fist.
+`tests/video/test_loop_part_pop.py` 中的合成证据显示了失败：从侧面看到的步行者，一个周期 36 帧，前臂在拳头的前端伸出。 它的拳头在环上滑过 2.5、3.5 或其高度的 5% 以上，并在环绕处跳回。 流读数没有命名帧（1.46 最多与极限 3.0 下流），而浪涌读数表示没有匆忙。 下面阅读的部分命名了拳头。
 
-The part reading (`part_pop.read`) runs on every walk and run (the states the jump repair reads), on the cut as filmed, after the anchor and the wrap blend and before any repair, whatever `--repair` says. It is read on the loop's drawings (`repair.flow_drawings`), as the flow reading: a loop on twos is read a drawing at a time.
+零件读数 (`part_pop.read`) 在每次行走和跑步时运行（跳跃修复读取的状态），在切割时，在拍摄时，在锚和包裹混合物之后，在任何维修之前，无论 `--repair` 说。 它在循环的图纸 (`repair.flow_drawings`) 上读取，作为流读数：一个循环是一次读取一个图纸。
 
-Parts are squares 8 % of the body height on a side (`PART_PATCH`), seeded every 8 % over the body on the loop's first drawing, where the square is covered (coverage at least 0.15, `PART_SEEN`) and shaded (luma standard deviation at least 0.02, `PART_TEXTURE`). They are read at a body height of 400 px (`PART_READ`). Each square is found drawing to drawing by normalised cross-correlation of its luma (over a mid grey by coverage) within 8 % of the body height of where it was (`PART_SEARCH`), to a fraction of a pixel on the parabola through the correlations either side.
+零件是正方形的一侧的身体高度的 8% (`PART_PATCH`)，在环的第一次图纸上每 8% 播种身体上方，正方形被覆盖（覆盖率至少 0.15， `PART_SEEN`）和阴影（至少0.02，`PART_TEXTURE`的亮度标准差）。 它们的身高为 400 px (`PART_READ`)。 每个正方形都可以通过其亮度（在中间灰度上覆盖）的 8% 范围内的标准化互相关（`PART_SEARCH`）绘制到抛物线上的一小部分像素，通过相关性。
 
-A part counts only where every one of its steps reads back: the square where it landed, looked for in the drawing before, lands within 1.5 px (at 400 px) of where the part was (`PART_FOLLOW`), and no search reaches its edge. A part is dropped at its first step that does not read back, and nothing is read on it. Fur whose pattern repeats, a part whose drawing changes, and a part that moves further than the search in one drawing (the legs of a run) are not followed. An eye that blinks can still be followed both ways; it is then read like any other part and the bounds below leave it, so the read-back check does not by itself drop every blink.
+零件仅计算其每个步骤的每个步骤：它降落的广场，在图纸中查找，在 1.5 PX（400 px）内着陆（`PART_FOLLOW`），以及 没有搜索到达它的边缘。 一个部分在它不读回的第一步被丢弃，并且没有任何内容被读取。 不跟随图案重复的毛皮、绘图更改的部分以及在一张图中（跑步的腿）中移动的部分。 双向仍然可以跟随闪烁的眼睛； 然后它像任何其他部分一样被读取，并且下面的边界会留下它，因此读回检查本身不会在每个眨眼中丢弃。
 
-A part's usual step is its median step, no less than the median of the followed parts' medians (the flow reading's `_flow_scale` rule, so a part that hardly moves is not read on its noise) nor 0.5 px (`PART_NOISE`).
+部分通常的步骤是其中值步骤，不小于跟随部件的中值的中位数（流量读数的 `_flow_scale` 规则，因此几乎无法移动的部分不会根据其噪声读取） 0.5 PX (`PART_NOISE`)。
 
-A part does not move evenly: a tail swings slow, fast, slow again. So a run of one or two steps (`SURGE_SPAN`) is read against the curve the part's own steps either side of it draw, not against their mean: the three steps before the run and the three after (`SURGE_AROUND`), each a step vector, fitted x and y apart by a second-degree polynomial in time (least squares: the local fit of a Savitzky-Golay filter), and the run's steps predicted on that curve. How far the run's steps leave their prediction, as a mean length, is its `jerk`. A part that eases steps where its curve goes, however fast; a frame that jumps does not.
+a 部分不均匀移动：尾巴再次摆动缓慢、快速、慢速。 因此，一行一到两步（`SURGE_SPAN`）与曲线相对于曲线的两侧绘制，而不是它们的平均值：运行前的三个步骤和之后的三个步骤（`SURGE_AROUND`），每个步骤向量，拟合X 和 y 分开二次多项式时间（最小平方：Savitzky-Golay 滤波器的局部拟合），以及该曲线上预测的运行步长。 跑步的步数离他们的预测有多远，作为平均长度，是它的 `jerk`。 一个可以简化其曲线运行的步骤的部分，无论多么快； 跳跃的框架不会。
 
-A part pops where the run is, all at once:
+a 部分弹出运行所在的位置：
 
-| Bound | Value | Read on | Why |
+| 绑定 | 值 | | 为什么|
 |---|---|---|---|
-| `PART_POP_FLOOR` | 2 % of the body height | the run's largest step | a tremor stays under it |
-| `SURGE_LIMIT` (the surge reading's own) | 3.0 | the jerk over the part's usual step | as the surge reading bounds a window's speed |
-| `PART_POP_CURVE` | 5.0 | the jerk over the larger of: the step the curve predicts there, the curve's own scatter over the six steps it was fitted to (root mean square), 0.5 px | a part that eases fast steps where its curve goes |
-| `PART_POP_LEAD` | 2.0 | the jerk over the part's largest jerk on any other run as long whose curve was fitted without this run's steps | a part that moves far inside the loop as well (a tail's flick, a foot snapping up) leaves its curve there too |
+| `PART_POP_FLOOR` | 身高的2% | 运行的最大步 | 震颤停留在其下 |
+| `SURGE_LIMIT`（浪涌读数） | 3.0 | 在零件的通常步骤 | 作为浪涌读数限制窗口的速度 |
+| `PART_POP_CURVE` | 5.0 | 较大的跳跃：曲线预测的步进，曲线在其拟合的六个步骤上的散射 0.5 PX | 一个能缓解曲线的快速步长的部分 |
+| `PART_POP_LEAD` | 2.0 | 在没有此运行步骤的情况下，任何其他运行中的部分最大的抽搐 | 一个在循环内移动的部分（尾部的轻弹，脚抓起来）也将其曲线留在那里 |
 
-Its way is not read. Its kind is recorded: `flung` where the step after the run takes back at least half of its move, or the run takes back that share of the step before (`PART_FLUNG` 0.5); otherwise `stays`.
+的方式没有被读取。 记录它的种类：`flung` 其中，跑步后的步骤至少占其移动的一半，或运行收回之前步骤的份额（`PART_FLUNG` 0.5）； 否则 `stays`。
 
-At the wrap the runs read are those that touch the step from the last drawing to the first. A loop under 8 drawings is not read (`skipped`): a run and the three steps either side need eight. A loop too short to hold another run whose curve leaves this one out has nothing to lead, and does not pop.
+在包裹中读取的是那些触及从最后一个绘图到第一个绘图的步骤的那些。 未读取 8 个图纸下的循环 (`skipped`)：运行，两侧的三个步骤都需要 8 个。 一个太短的循环，无法容纳另一条曲线，它的曲线将这个曲线排除在外，没有什么可引导的，也不会弹出。
 
-The choice of the curve was measured 2026-10-26 on synthetic paths: 50 ordinary paths (a slow part of about 1 px a step at a body height of 400 px, on a gentle wobble of 36 steps, whose speed rises and falls in a sine-squared bell over 3, 4, 5, 6 or 8 steps, to 6, 12, 20, 30 or 40 px a step at its fastest, up to a tenth of the body, placed across the wrap and inside the loop) and 24 broken paths (the slow part jumping 8, 12, 16 or 20 px in one step and staying there, or coming back the next step, or jumping inside an ease of seven steps that peaks at 8 px; at the wrap and inside).
+曲线的选择是在合成路径上测量的 2026-10-26：50 条普通路径（在体高为 400 像素的情况下，步长约 1 px 的缓慢部分，在轻微的摇摆上 36 步，其速度在正弦钟上以 3、4、5、6 或 8 步的速度上升和下降，达到 6、12、20、30 或 40 像素，最高可达 1 步。 身体的十分之一，放在环绕和环内）和 24 条破碎的路径（缓慢的部分一步跳 8、12、16 或 20 像素并留在那里，或回到下一步，或跳入轻松的七步 在 8 px 处；在包装和内部）。
 
-| Baseline | Ordinary paths named | Broken paths missed |
+| 基线 | 名为 | 断开路径的普通路径 错过 |
 |---|---|---|
-| the mean of the three steps either side, 6 times it, and 1.5 times the part's largest step elsewhere (the reading measured first) | 15 of 50: the bells of 3 and 4 steps from 12 px a step at the wrap; inside, those of 3 steps from 20 px and of 4 steps from 12 px | 6 of 24: the jumps of 8 to 16 px inside an ease |
-| the curve, 4 times the predicted step, lead 2.0 | 3 of 50: the bells of 4 steps at 30 and 40 px at the wrap and at 40 px inside | 8 of 24: every jump inside an ease |
-| the curve, 5 times, lead 2.0 (taken) | none | 8 of 24: every jump inside an ease |
-| the curve, 6 times, lead 2.0 | none | 8 of 24 |
+| 三步两侧的平均值，6 倍，1.5 乘以其他地方的最大步长（读数先测量） | 15 of 50：从 12 px 的 3 步和 4 步的钟声在包裹处的一步； 内部，从20像素和12像素| 3步的3步中的24的6步：轻松的8到16像素的跳跃 |
+| 曲线，预测步长的 4 倍，引线 2.0 | 3 of 50：4 级 30 和 4 级的钟声 包裹中的40像素和|内的40像素点24：每一次跳跃 |
+| 曲线， 5 次，铅 2.0 (Taken) | 无 | 8 of 24: 每一次跳跃 |
+| 曲线，6 次，引线 2.0 | 无 | 24 |
 
-5.0 is the least multiple of the predicted step that names none of the bells. A jump that rides a fast motion and is less than five times the step its curve gives there is not named (a 20 px jump inside an ease of 8 px is about 2.2 times it). The mean baseline names the largest of those (20 px) only because it also names fast eases.
+5.0 是预测的步进的最小倍数，它不命名任何钟声。 一个跳跃的跳跃，小于其曲线给出的步长的五倍，没有命名（20 px 内的跳跃，8 px 的缓动范围约为 2.2 乘以它）。 平均基线命名了其中最大的（20 px），因为它也命名了快速缓解。
 
-The reading has four named gaps. First, a part that is not followed is not read: on a fast run the fastest parts leave the search between drawings (the test walker drawn at 16 frames a cycle, a run, its legs swinging 12 % of the body a frame, has many squares unfollowed and none of those followed pops); where a part's drawing changes at the wrap, it is not followed there and its jump is not named. Second, a detail smaller than 8 % of the body (a finger) is read with what is round it. Third, a loop under 8 drawings is not read. Fourth, a jump riding a fast motion, under five times its curve's step.
+读数有四个命名的差距。 首先，不读的部分不读：在快速运行中，最快的部分会在图纸之间进行搜索（以 16 帧的速度绘制的测试步行者，一次跑步，它的腿摆动 12% 的身体一帧，有许多不跟随的正方形和无 那些跟随的流行音乐）； 如果零件的绘图在包裹处发生变化，则它没有被跟踪，它的跳跃没有命名。 其次，用小于 8% 的身体（手指）的细节用它周围的东西读出。 第三，不读 8 幅图纸下的循环。 第四，跳跃的快速运动，低于其曲线的五倍。
 
-The cut is kept: the engine takes no other cut for a part pop, whichever cut it is (the search's or one given). Frames made between two at the wrap do not mend it (the part's jump is still in the clip, spread over a step or two), so a loop a part pops in is cut to the same bytes as a loop where it is not read (`cycle/`, the strip, the GIF, the WebP). Taking another cut is not done because the part reading reads parts the size of a hand, not the whole body's change at the wrap: a cut chosen on it alone is not held to the whole body. It waits on a gate that reads the whole body's change between frames at the wrap.
+保持切割：发动机不对零件弹出进行其他切割，无论是哪个切割（搜索的或给定的）。 两个在包裹之间的框架不会修补它（部分的跳跃仍在剪辑中，分布在一两个步骤中），因此一个循环部分弹出的循环与未读取的循环相同的字节（`cycle/`，条带， gif，网页）。 没有进行另一个切割是因为部分读数读出的部分大小为手，而不是整个身体在包裹处的变化：单独选择的切口并没有固定在整个身体上。 它在一个门上等待，它在包裹之间读取整个身体的变化。
 
-The loop as cut is read again (the part reading on the frames as anchored); `part_pop` records `outcome`: `none` where no part pops, `closed` where the jump repair changed frames of the cut and no part pops on the loop as it plays (`after`, the reading again), `named` where it plays as filmed; and `left`, the pops that play.
+再次读取剪切时的循环（帧上的部分读取为锚定）； `part_pop` 记录 `outcome`：`none` 没有部分弹出，`closed` 跳跃修复的跳转帧改变了剪辑的帧，循环播放时没有部分弹出 （`after`，再次阅读），`named` 播放的地方； 和 `left`，播放的流行音乐。
 
-A take to film again: where a part pops on the loop as it plays, the report's top-level `retake` is `{reason: "part-pop", reasons: ["part-pop"], part_pop: {pops, cut, searched}, limits: {floor, speed, curve, lead}, remedy}`, else `null`. `pops` each: `seed`, `from`, `to`, `at`, `body_pct`, `jerk_pct`, `speed`, `curve`, `lead`, `kind`, `margin`. `remedy` is `retake` where the engine's search chose the cut, and `recut-or-retake` where the cut was given (`--cycle fixed`, or `pinned`); `searched` says which. The shape is `video-cycle-align`'s per-loop `retake` (section 4): `reason` in kebab-case, the numbers under the reason's snake_case key, `limits`, and `remedy` (`retake`, `recut`, `recut-or-retake`), so a caller reads both alike.
+再次拍摄：在循环播放时，报告的顶级 `retake` 是 `{reason: "part-pop", reasons: ["part-pop"], part_pop: {pops, cut, searched}, limits: {floor, speed, curve, lead}, remedy}`，否则 `null`。 `pops`各：`seed`、`from`、`to`、`at`、`body_pct`、 `jerk_pct`、`speed`、`curve`、`lead`、`kind`、`margin`。 `remedy` 是 `retake` 引擎的搜索选择切割的地方，`recut-or-retake` 在哪里进行切割（`--cycle fixed`，或 `pinned`）； `searched` 说哪个。 形状为`video-cycle-align`的每环`retake`（第4节）：`reason`在kebab-case中，原因下的snake_case密钥， `limits` 和 `remedy` (`retake`, `recut`, `recut-or-retake`) ，所以调用者同时读取两者。
 
-`--unfixed refuse` refuses a loop with such a `retake`, whatever `--repair` says (the repair makes no frame for a part pop and the cut stays, so whatever `--repair` says the pop plays as filmed). `--unfixed warn` (the default) keeps it with a warning line.
+`--unfixed refuse` 拒绝使用 `retake` 的循环，无论 `--repair` 所说的（维修不会使零件弹出和切割保持的框架，所以无论如何 `--repair` 说流行音乐是拍摄的）。 `--unfixed warn` （默认值）将其与警告行保持一致。
 
-A take to film again where the walk starts or stops: where the clip shows its steps, it stands still somewhere (`stands`), and the cut kept is not counted two steps (its `verdict` is not `two`), no cut of two steps closes between the stands: `loop.stand_retake` sets the report's `retake` to `{reason: "start-stop", reasons: ["start-stop"], start_stop: {stands, run_limit, crossings, cut, verdict, code, why}, remedy: "retake"}`. Where a part also pops, one `retake` names both: the first reason's record, `reasons` lists both (`["part-pop", "start-stop"]`), and each reason's numbers sit under its own key (`part_pop`, `start_stop`) (`loop.retakes`). The cut is kept as cut (nothing else changes in the loop). `--unfixed refuse` does not refuse a `start-stop` loop (it refuses jump-repair leftovers and `part-pop` only, as before); the loop is kept and named.
+在步行开始或停止的地方拍摄再次拍摄：剪辑显示其步骤，它静止在某处（`stands`），并且保留的切割不计入两步（其 `verdict` 是 不是 `two`），在看台之间没有切断两步：`loop.stand_retake` 将报告的 `retake` 设置为 `{reason: "start-stop", reasons: ["start-stop"], start_stop: {stands, run_limit, crossings, cut, verdict, code, why}, remedy: "retake"}`。 其中一部分也弹出，一个`retake`将两者命名：第一个原因的记录，`reasons`列出了这两个（`["part-pop", "start-stop"]`），每个原因的数字都位于自己的密钥下 （`part_pop`，`start_stop`）（`loop.retakes`）。 切割保持为切割（循环中没有其他变化）。 `--unfixed refuse` 不拒绝 `start-stop` 循环（它只拒绝跳转修复剩余物和 `part-pop`，就像以前一样）； 循环被保留和命名。
 
-A loop is cut to the same bytes whether a part pops in it or not (`cycle/`, the strip, the GIF, the WebP); every walk and run report gains `part_pop` and `retake` (`retake` is `null` where no part pops).
+一个循环被切割成相同的字节，无论一部分是否弹出（`cycle/`、条带、gif、webp）； 每次步行和跑步报告都获得 `part_pop` 和 `retake`（`retake` 是 `null`，其中没有部分弹出）。
 
-Cost: the reading is NumPy on the CPU, about a second a loop; nothing else is read.
+成本：CPU 上的读数为 numpy，大约一秒钟的 a 循环； 没有其他内容被阅读。
 
-Named gaps of the take to film again: no other cut is read or taken (a pop the search's cut has may be absent at another cut of the clip; finding it waits on the whole body's gate); the pop is named for a cut given too (`remedy` `recut-or-retake`).
+再次命名为电影拍摄间隙：没有其他剪辑被读取或拍摄（在剪辑的另一个剪辑中可能没有搜索的剪辑；发现它在整个身体的大门上等待）； POP 也以给定的剪辑命名（`remedy` `recut-or-retake`）。
 
-Synthetic outcomes (tests in `tests/video/test_loop_part_pop.py`, measured 2026-10-26 on alex-macbook-m1, except the third, a probe beside the tests):
+合成结果（以 `tests/video/test_loop_part_pop.py` 为单位进行测试，在 Alex-MacBook-M1 上测量的 2026-10-26，除了第三个，测试旁边的探头）：
 
-On the front walker of `tests/video/test_loop_overlap.py` with its tail on the walk's beat and a fist held out (73 frames, 26 a cycle, `--anchor motion-auto`), the fist held still: no part pops, `retake` is `null`, and the loop is the bytes it is with no part read at all.
+在 `tests/video/test_loop_overlap.py` 的前行走者上，尾巴上有尾巴，握着拳头（73 帧，一个周期 26，`--anchor motion-auto`），拳头保持不动：没有部分弹出， `retake` 是 `null`，循环是它的字节，根本没有读取任何部分。
 
-On the same walker with its fist drifting 0.18 px a frame through the clip: every 26-frame cut jumps it back about 4.7 px at its wrap (3 % of the body). The search's cut (two steps by the crossings) is kept and named (margin 1.39); `retake` `remedy` `retake`, `searched` true; the loop is the bytes it is with no part read.
+在同一个步行者上，其拳头漂移 0.18 PX A 帧：每 26 帧切割在包裹处（身体的 3%）将其向后跳转到 4.7 PX 左右。 搜索的切割（交叉点的两个步骤）被保留并命名（Margin 1.39）； `retake` `remedy` `retake`，`searched` 真； 循环是它没有部分读取的字节。
 
-On the walker with its fist drifting only through the clip's first 12 to 24 frames (a probe): the search takes a cut past the drift (33/26), its repeat error there being least; no part pops.
+在 Walker 上，它的拳头仅在剪辑的前 12 到 24 帧（探针）上漂移：搜索经过漂移（33/26），它的重复错误是最少的； 没有部分弹出。
 
-On the side walker cut whole (`--cycle fixed`), its fist slipping 3.5 % back at the wrap: five squares on the fist pop together (the worst a jerk of 3.43 % of the body, 10.2 usual steps, 14.6 times its curve's step, lead 7.4, stays); one warning line names the worst and the four beside it; `retake` `remedy` `recut-or-retake`, `searched` false; `--unfixed refuse` refuses the loop; under `warn` the loop is the bytes it is with no part read.
+侧行者切割整体 (`--cycle fixed`)，其拳头滑落 3.5 % 回到包裹：拳头上的五个方格一起弹出（最糟糕的是 3.43 % 身体，10.2 常步，14.6 乘以其曲线的步长，铅 7.4，保持）； 一根警告线说出最差的，旁边的四个； `retake` `remedy` `recut-or-retake`，`searched` 假； `--unfixed refuse` 拒绝循环； 在 `warn` 下，循环是没有部分读取的字节。
 
-On the side walker whose tail swings, whose far foot lifts 16 px and whose eye shuts across the wrap, and the same walker drawn as a run (16 frames a cycle): no part pops anywhere; the walk is cut to the bytes it was.
+尾部摆动，尾部抬起 16 像素，眼睛在包裹中闭上，并画出与跑动相同的步行者（一个循环 16 帧）：没有任何部分在任何地方弹出； 步行被切割成字节。
 
-`part_pop` in the report carries the bounds (`read_px`, `patch`, `search`, `follow_px`, `floor`, `speed`, `curve`, `lead`), `drawings`, `hold`, `body_px`, `parts` (seeded), `followed`, `usual_floor_px`, `pops` (each: `seed`, `from`, `to`, `steps`, `at`, `body_pct`, `jerk_pct`, `usual_px`, `speed`, `curve`, `lead`, `kind`, `back`, `margin`; worst first, at most one a part; `margin` is the least of the four terms over their bounds, 1 or more pops), `nearest` (the run nearest to popping, popped or not), `skipped` where it was not read, `outcome` (`none`, `closed`, `named`), `left` (the pops that play as filmed), and `after` (the reading of the loop as it plays, where a frame was changed).
+`part_pop` 在报告中承载着边界（`read_px`、`patch`、`search`、 `follow_px`、`floor`、`speed`、`curve`、`lead`）、`drawings`、 `hold`、`body_px`、`parts`（种子）、`followed`、`usual_floor_px`、`pops` （各：`seed`、`from`、`to`、`steps`、`at`、`body_pct`、 `jerk_pct`、`usual_px`、`speed`、`curve`、`lead`、`kind`、 `back`, `margin`; 最差的第一，最多一个A部分; `margin`是四项中最少的四项，1个或更多个POPs)，`nearest` （最接近弹出的运行，是否弹出），`skipped` 未读取的地方，`outcome`（`none`，`closed`， `named`）、`left`（播放时播放的POP）和`after`（播放时的循环的读取，帧被更改的位置）。
 
-The summary line's JSON carries `part_pop` (`pops` with `from`, `to`, `at`, `body_pct`, `kind`, `margin`; `outcome`; `left`) and `retake` (`reason`, `remedy`).
+摘要行的 JSON 携带 `part_pop` (`pops` 以 `from`, `to`, `at`, `body_pct`, `kind`, `margin`; `outcome`; `left`) 和 `retake` (`reason`, `remedy`).
 
-The engine prints these warning lines on stderr, in its own words, for a pop left as filmed:
+引擎在 stderr 上打印这些警告行，用它自己的话说，因为拍摄时留下的弹出：
 
 ```
 video-loop: warning: film this direction again (part-pop) — the part at (<x>, <y>) px of frame <from> moves <body> % of the body's height into frame <to>, <jerk> % off the curve its steps either side draw (<speed>x its usual step, <curve>x the step that curve gives, <lead>x its largest such jump elsewhere; it stays (or: comes back); <n> parts beside it pop with it): <why>; --unfixed refuse refuses such a loop (docs/loop-repair.md section 2, "The part pop")
@@ -1140,1017 +1153,1024 @@ the search's cut is kept as cut, and no other cut is taken for a part: film it a
 the cut was given (--cycle fixed or pinned): cut it where no part pops, or film it again
 ```
 
-`--unfixed refuse` fails the loop with this error line:
+`--unfixed refuse` 失败的循环与此错误行：
 
 ```
 video-loop: a part pops at the loop's wrap — film this direction again (part-pop) — <the warning line's words from `the part at` to the why> (<kind> length <L> frames from <start>); the motion does not play smoothly
 ```
 
-**Beyond walks: a strike.** The jump repair and the part reading run on walks and runs only. An attack has a strike: an intended rush, the largest acceleration of the loop at the impact frame, larger still with a sword. Read as a part pop, it would be named. Ways to widen it later, not built: the state declares its strike frames (or a window round them) and the reading leaves them out; the lead is read against the same part's like accelerations elsewhere in the loop, so a strike the loop repeats is its own motion; a one-shot cut (`--cycle once`) has no wrap to read.
+**BEYOND 步行：罢工。** 跳跃修复和零件阅读仅在步行和跑步时运行。 攻击有打击：预定冲击，冲击框架处循环的最大加速，更大的仍然是一把剑。 作为部分pop读取，它将被命名。 以后扩大它的方法，而不是建造的：国家宣布它的罢工框架（或围绕它们的窗口），读数将它们排除在外； 与循环中其他位置的相同部分一样读取铅，因此循环重复是它自己的运动； 一枪切割 (`--cycle once`) 没有包裹可读。
 
-**The body's surge reading.** The body's surge reading (`repair.surges`, `SURGE_LIMIT`, `SURGE_RATIO` 3.0 over the mean of the `SURGE_AROUND` steps either side) reads a window's run against the mean of its neighbours, the baseline the synthetic paths above show naming fast eases. Whether the curve can serve there is not measured; the flow and surge readings are unchanged.
+**身体的浪涌读数。** 身体的浪涌读数（`repair.surges`, `SURGE_LIMIT`, `SURGE_RATIO` 3.0 超过平均值 `SURGE_AROUND` 两边的步骤）读取一个窗口的运行，它的邻居的平均值，上面的合成路径显示命名快速缓解的基线。 曲线是否可以在那里服务是不测量的； 流量和浪涌读数不变。
 
-### The seam bridge: a loop that is not a walk, whose wrap jumps
+<a name="the-seam-bridge-a-loop-that-is-not-a-walk-whose-wrap-jumps"></a>
+### 缝桥：不是行走的环路，其包裹跳跃
 
-A user expects an idle loop, jump, attack, or generic in-place action to be smoothed at its wrap like a walk. A walk's flow repair reads every frame against the line between its neighbours. An idle's own motion (a blink, an eye half shut, a mouth that opens) leaves that line too, so flow repair would remake those frames and take out the motion. A loop that is not a walk is therefore not read for its flow; its wrap alone is read, leaving the walk path unchanged.
+用户希望在其包装中像步行一样平滑空闲循环、跳跃、攻击或通用就地操作。 A Walk's Flow Repair 读取邻居之间的每一帧。 一个空闲的自己的动作（眨眼，一个半闭的眼睛，一张张开的嘴）也离开了那条线，所以流量修复会重新制作这些框架并取出运动。 因此，不是行走的循环不会因其流动而被读取； 单独读取它的包裹，使步行路径保持不变。
 
-The seam bridge (`repair.seam_bridge`, driven from `loop.run_loop`) runs under `--repair auto` (the default) or `on` for any state that is not a gait (not walk or run). It runs on a cut that plays as a loop, and skips cuts played once (`--cycle once`, `once-return`, or an effect's lifetime), which retain `"why": "not a gait state (...)"`. A pinned clip (`--cycle pinned`) whose pin the gate refuses is skipped (`skipped`: "the pin does not close: the clip is refused on it"), because the clip is refused on its pin whatever its wrap shows. It runs after the anchor (`--anchor`) and the wrap blend (section 6), reads the wrap as blended, and runs before `cycle/`, the strip, the GIF and the WebP are written.
+接缝桥（`repair.seam_bridge`，从 `loop.run_loop`) 在 下运行 `--repair auto` （默认）或 `on` 对于任何不是步态的状态（不是步行或跑步）。 它运行在一个循环的切割上，跳过一次的切割（`--cycle once`, `once-return`，或效果的生命周期），保留 `"why": "not a gait state (...)"`。 固定夹 (`--cycle pinned`）跳过了大门拒绝的别针（`skipped`：“引脚没有关闭：在其上拒绝夹子”），因为无论其包装显示什么，夹子都被拒绝了。 它在锚之后运行（`--anchor`）和包裹混合（第 6 节），将包装读取为 Blended，并在之前运行 `cycle/`、条带、GIF 和 WebP 是书写的。
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么 |
 |---|---|---|
-| When | `--repair auto` or `on`; a state other than walk or run; a cut played as a loop; not a pinned clip whose pin the gate refuses | a cut played once (`--cycle once`, `once-return`, an effect's lifetime) needs no wrap; a clip refused on its pin is refused whatever its wrap shows |
-| The reading | On the frames as they play, cropped to their union box, on the seam gate's analysis thumbnail (`loop.cell_features`, the reading `loop.wrap_on_cells` uses); the wrap step is compared with the mean of the three steps either side of it (`repair.SURGE_AROUND`, 3) | a loop whose steps are uneven (a body moving only in whole pixels, with many zero-step frames) would otherwise read an ordinary wrap as a jump |
-| Not a jump | The wrap ratio is at most `--seam-max` (default 2.0), or the wrap step is at most `loop.PIN_NOISE_MAX` (0.005) | `skipped`: "the wrap reads as a step of the loop"; a wrap step at most 0.005 is re-render noise on a near-still loop where large ratios show nothing; nothing is made, no interpolator is looked for, and the loop is the bytes `--repair off` gives |
-| Drawn on twos or threes | The cut is drawn on twos or threes (`cycle_drawings.hold` over 1, read on the cut) | `skipped`: "drawn on twos or threes: a frame made round the wrap would split a drawing"; nothing is made, no interpolator is looked for, and the loop is the bytes `--repair off` gives |
-| Too short | A loop under 12 frames (`repair.BRIDGE_MIN_FRAMES`) | `skipped`: "a loop of N frames, under 12: no steps either side of the widest stretch"; under 12 frames cannot fit the widest stretch and three steps either side without sharing; nothing is made, no interpolator is looked for, and the loop is the bytes `--repair off` gives |
-| How many frames and which | One frame, then two, then four (`repair.BRIDGE_WIDTHS`, fewest first), ceil(m/2) frames before the wrap and floor(m/2) after (`repair.bridge_run`): for a 48-frame loop, frame 47; frames 47 and 0; frames 46, 47, 0, and 1 | testing the fewest frames first keeps as much filmed motion as possible while centring the repair across the wrap |
-| The straight line | The straight line between the two anchors (their thumbnails mixed in equal steps); rejected if any step along that line exceeds `--seam-max` times the mean of the three steps either side (`rejected_for: "line"`) | stops before making frames if even an even blend across the anchors jumps |
-| How each frame is made | Made by RIFE between the anchors either side of the run, at its own time between them (`repair.between_time`) | the loop keeps its length and every frame its time |
-| Faults | Checked for smear, outline, ghost (ghost screen on the stretch and three frames either side, empty); `rejected_for: "fault"`. Frames with `crossfade` over 0.015 are kept with a `warning:` line | avoids taking interpolation artifacts, matching the shared policy of section 4, while keeping slight cross-fading inside outlines |
-| Taken | The first run where no frame has an interpolation fault and every step of the stretch is within `--seam-max` times the mean of the three steps either side (`rejected_for: "seam"` otherwise) | ends search on the smallest valid bridge; if none is taken, the filmed loop is kept for the seam gate to judge as before |
-| How many calls | At most 1 + 2 + 4 = 7 plain RIFE calls per loop | at most one call per frame across candidate widths |
-| Without RIFE | Under `--repair auto`, wrap is cut as filmed, `jump_repair` records `why`, `rife`, `install`, and `unmade`, and a warning line names `sprite-gen rife install`; under `--repair on`, fails with the install command | RIFE is looked for only when a frame is to be made |
+| | `--repair auto` 或 `on` 时； 步行或跑步以外的状态； 一个作为循环播放的剪辑； 不是一个固定的剪辑，其大门拒绝 | 一次播放的剪辑（`--cycle once`，`once-return`，效果的生命周期）不需要换行； 一个被拒绝的夹子被拒绝它的包装显示 |
+| 读取 | 在它们播放的帧上，裁剪到它们的联合盒上，在接缝门的分析缩略图上（`loop.cell_features`， 阅读 `loop.wrap_on_cells` 用途）； 将包裹步骤与其任一侧的三个步骤的平均值进行比较（`repair.SURGE_AROUND`，3） | 步数不均匀的循环（仅在整个像素中移动的主体，有许多零步长的帧）将读取一个普通的 换行 |
+| 不是跳转 | 包裹率最多为 `--seam-max`（默认值） 2.0），或包裹步骤最多为`loop.PIN_NOISE_MAX`（0.005） | `skipped`： 循环”； 最多 0.005 的一个包装步骤是在一个近乎静止的回路上重新渲染噪声，其中大比率没有显示； 什么都没有，没有内插器被查找，循环是 `--repair off` 提供 |
+| 两人或三人的字节 | 切割是两两三位的（`cycle_drawings.hold` 超过 1，在切割上读） | `skipped`：“三分或三分： 围绕包裹的框架会分割出一幅画”； 什么都没有，没有内插器被查找，循环是 `--repair off` 提供 |
+| 太短 | A 环路 12 帧 (`repair.BRIDGE_MIN_FRAMES`) | `skipped`：“n个帧的环路，12以下：最宽的伸展两侧没有台阶”； 12 帧以下不能在不共享的情况下适合最宽的拉伸和三步； 什么都没有，没有内插器被查找，循环是 `--repair off` 给 |
+| 的字节数和哪些帧 | 一帧，然后是两帧，然后是四（`repair.BRIDGE_WIDTHS`，最少的第一），CEIL（m/2）帧之前的包裹和楼层（m/2） (`repair.bridge_run`)：对于 48 帧环路，第 47 帧； 第 47 和 0 帧； 帧 46、47、0 和 1 | 测试最少的帧首先保持尽可能多的拍摄动作，同时将整封的修复居中 |
+| 直线 | 两个锚点之间的直线（它们的缩略图以相等的步骤混合）； 如果沿该行的任何步骤超过，则拒绝 `--seam-max` 两侧三步平均值的乘以（`rejected_for: "line"`) | 如果在锚点上均匀混合跳跃，则在制作帧之前停止 |
+| 如何制作每帧 | 由 rife 在运行的两侧的锚点之间，在它们之间的自身时间内制成 (`repair.between_time`) | 循环保持其长度和每帧时间 |
+| 故障 | 检查涂抹、轮廓、幽灵（拉伸上的幽灵屏幕和两侧的三帧，空）； `rejected_for: "fault"`。 框架与 `crossfade` 过度 0.015 与一个 `warning:` 线 | 避免使用插值伪影，与第 4 节的共享策略相匹配，同时在轮廓内保持轻微的交叉淡入淡出 |
+| | 第一次运行时没有帧内插故障，拉伸的每一步都在 `--seam-max` 乘以三步的平均值（`rejected_for: "seam"` 除外） | 在最小的有效桥上结束搜索； 如果没有拍摄，则将拍摄的回路保留为接缝门，以判断 |
+| 多少次调用 | 最多 1 + 2 + 4 = 每个环路中的 7 个普通 rife 调用 | 在候选宽度上每帧最多一个调用 |
+| | 下方的`--repair auto`，包裹被切割，`jump_repair`记录 `why`、`rife`、`install`和`unmade`，以及一条名为`sprite-gen rife install`的警告行； 在 `--repair on` 下，安装命令失败 | 仅在要制作帧时查找 |
 
-| Case | Wrap reading | Bridge action | Gate result |
+| 案例 | 包裹读数 | 桥动作 | 门结果 |
 |---|---|---|---|
-| J = 2.6 | 2.65 against steps beside it | Bridged by one frame (frame 47, halfway between frames 46 and 0; stretch reads 1.65) | Passes at 1.55 on rendered cells (refused at 2.41 with `--repair off`) |
-| J = 5 | 4.63 against steps beside it | One frame: straight line reads 2.77, none made. Two frames: made, stretch reads 2.35, refused. Four frames (46, 47, 0, 1 at times 0.2, 0.4, 0.6, 0.8 between frames 45 and 2): stretch reads 1.85, taken | Passes at 1.84 (refused at 4.30 as filmed) |
-| J = 12 | 10.68 against steps beside it | Straight lines read 5.43, 3.76, 2.57; nothing made | Refused at 10.22 as before |
-| J = 1 (closed loop) | 1.10 against steps beside it | Not bridged; no interpolator looked for | Same bytes as `--repair off` |
-| Whole pixels (x = round(6 sin), closed loop) | 2.06 against loop mean step, 1.51 against steps beside it | Not bridged | Read by the bridge alone |
-| Near-still loop (shading patch) | 57 times steps beside it, wrap step is 0.00035 (under 0.005) | Not bridged | Read by the bridge alone |
-| Drawn on twos (J = 2.6) | 4.47 against steps beside it | Skipped: drawn on twos or threes | Refused at 3.00 as filmed |
-| Real RIFE (rife-v4.6 with augmentation, J = 2.6) | 2.65 against steps beside it | Closed by one frame without faults | Passes gate |
+| J = 2.6 | 2.65 对着一帧的台阶 | 桥接一帧（帧 47，在第 46 帧和 0 帧之间的一半；拉伸读数 1.65) | 在 1.55 上通过渲染单元（在 2.41 处拒绝使用 `--repair off`） |
+| J = 5 | 4.63 反对它旁边的台阶 | 一帧：直线读取 2.77，没有制作。 两帧：制作，拉伸读数 2.35，拒绝。 四帧（46、47、0、1 时） 0.2, 0.4, 0.6, 0.8 在第 45 帧和第 2 帧之间）：拉伸读取 1.85，拍摄 | 通过 1.84 （拒绝在 4.30 拍摄） |
+| J = 12 | 10.68 反对它旁边的台阶 | 直线读 5.43, 3.76, 2.57; 什么都没有 | 拒绝在 10.22 和以前一样 |
+| j = 1（闭环） | 1.10 针对其旁边的台阶 | 未桥接； 没有插值器查找 | 与 `--repair off` |
+| 整个像素相同的字节 sin), 闭环) | 2.06 针对环路平均步长, 1.51 针对其旁边的步进 | 未桥接 | 单独桥 |
+| 近静环（遮光补丁） | 57 次 0.00035（0.005下）| 未桥接 | 单独读取 |
+| 两边绘制 (j = 2.6) | 4.47 相对于它旁边的台阶 | 跳过：两张或 三人|在3.00中拒绝为|
+| REAL RIFE （Rife-v4.6 增强，J = 2.6） | 2.65 针对其旁边的步进 | 无故障帧 | 通过门 |
 
-Cost: at most seven plain RIFE calls per loop, one per frame. From the RIFE table in section 1 (`rife-v4.6`, a 960 x 960 frame on Modal `cpu=2`), a frame takes 4.3 to 6.2 s with no augmentation, and 44.0 to 60.5 s with `-x -z`. Seven frames take 30 to 43 s with augmentation off, and five to seven minutes with `-x -z`. `rife-v4.25`, the default, runs with none; with `rife-v4.6` named, a CPU host sets `SPRITE_GEN_RIFE_TTA=` (empty: no augmentation). The readings take little time, evaluating a few thumbnails and running the ghost screen on the stretch and the three frames either side rather than the whole loop.
+成本：每个回路最多七个普通的 rife 调用，每帧 1 个。 从第 1 节的 RIFE 表（`rife-v4.6`，模态 `cpu=2` 上的 960 x 960 帧）中，一帧将 4.3 转换为 6.2 S 没有增强，44.0 到 60.5 的 `-x -z`。 七帧需要 30 到 43 秒的时间，而 `-x -z` 需要 5 到 7 分钟。 `rife-v4.25`，默认运行无； 以 `rife-v4.6` 命名，CPU 主机设置 `SPRITE_GEN_RIFE_TTA=`（空：无扩充）。 读数只需很少的时间，评估一些缩略图并在拉伸处运行幽灵屏幕以及两侧的三帧，而不是整个循环。
 
-Limits:
-- Anchors up to five frames apart can tear a small part that a large part swings across, and no fault check above detects it (on the third walker of `tests/video/test_loop_overlap.py`, a big tail across a hand, the reading `rife.torn` names it; it costs 34 calls of the binary a frame and the bridge does not run it). The walk flow repair, over two or three frames, takes the same risk; that is why the bridge stops at four frames.
-- A wrap where only a small part changes (such as a mouth alone) reads as a step on the whole body thumbnail and is not bridged.
-- A blink or mouth movement inside the frames made is not kept: the frames made show the move between the anchors (at most four frames, or a sixth of a second at 24 fps).
-- A wrap that needs more than four frames to close is not bridged: the loop is refused by the gate as before; regenerate the clip.
+限制：
+- 最多分开五帧，可能会撕裂一个大零件横摆的小部分，上面没有检测到故障检查（在 `tests/video/test_loop_overlap.py` 的第三个行走器上，a 大尾巴，读取 `rife.torn` 将其命名；它需要 34 次二进制 A 帧的调用，而网桥不运行它）。 步行流修复，超过两到三帧，承担同样的风险； 这就是桥梁停在四帧的原因。
+- 一个包裹，只有一小部分（例如单独的嘴）被读作全身缩略图上的一个步骤，而不是桥接。
+- 在制作的框架内没有保持眨眼或嘴巴移动：制作的框架显示锚点之间的移动（最多四帧，或在 24 fps 时的六分之一秒）。
+- 需要四帧以上关闭的包装没有桥接：回路像以前一样被门拒绝； 重新生成剪辑。
 
-The report record stays `jump_repair` (so source projection and restoration, which read `jump_repair.replaced` and `jump_repair.facing`, read it as they read a walk's), with `reading: "seam"`, `limit`, `floor`, `around` (3), `widths` ([1, 2, 4]), `facing`, `replaced` (the frames made, in play order), `calls`, and `applied`. Where it read the wrap, it records `seam` (the wrap over the mean of the steps beside it), `wrap` (the wrap step itself), and `hold`. Where it was not tried, it records `skipped`. Each try in `tries` records `width`, `frames`, `anchors`, `line`, and where frames were made, `made` (per frame: `frame`, `t`, `proposal`, `faults`, `look`), `faults`, `look`, and `after` (the stretch's largest step over the mean of the steps beside it, read again), along with `outcome` (`accepted` or `rejected`) and `rejected_for` (`line`, `fault`, `seam`). Where a run was taken, it records `width` and `seam_after`. Where a frame was made, `interpolator` records `{"kind": "rife-ncnn-vulkan", binary, model, tta, binary_calls}` or `{"kind": "injected"}`.
+报告记录保持 `jump_repair`（因此源投影和恢复，读取 `jump_repair.replaced` 和 `jump_repair.facing`，在读取步行时读取它），使用 `reading: "seam"`， `limit`, `floor`, `around` (3), `widths` ([1, 2, 4]）、`facing`、`replaced`（按播放顺序制作的帧）、`calls` 和 `applied`。 在读取包裹的地方，它记录了 `seam`（在它旁边的步骤的平均值）、`wrap`（包装步骤本身）和 `hold`。 在未尝试的地方，它记录了 `skipped`。 在 `tries` 中的每次尝试记录 `width`、`frames`、`anchors`、`line`，以及在哪里制作帧， `made`（每帧：`frame`、`t`、`proposal`、`faults`、`look`） `faults`、`look` 和 `after`（在其旁边的台阶上的伸展最大步长，再读一次），以及 `outcome` （`accepted` 或 `rejected`）和 `rejected_for`（`line`、`fault`、`seam`）。 在运行的地方，它记录 `width` 和 `seam_after`。 在制作帧的情况下，`interpolator` 记录 `{"kind": "rife-ncnn-vulkan", binary, model, tta, binary_calls}` 或 `{"kind": "injected"}`。
 
-The CLI summary carries `jump_repair` with `reading`, `seam`, `replaced`, `seam_after` (and `why`) where the wrap was read as a jump. `video-set`'s item record for a loop left unrepaired for want of RIFE carries `seam` where a walk's carries `off_max_before`.
+CLI 摘要带有 `jump_repair` 与 `reading`、`seam`、`replaced`、`seam_after`（和 `why`) 将包裹读为跳跃的地方。 `video-set` 的一个环路未修理的物品记录因缺乏 rife 携带 `seam`，其中步行的携带 `off_max_before`。
 
-Warning lines: where frames were made, one line names them, the anchors, and says to look at them in the loop or cut it with `--repair off`. Where the wrap jumps and nothing was taken, one line says which widths were tried and why each was refused, cut as filmed. Where RIFE was not found under `--repair auto`, one line says no frame was made round the wrap and names `sprite-gen rife install`. Where a frame made cross-fades two drawings inside its outline (`crossfade` over 0.015), it is kept and named in a `warning:` line.
+警告线：在框架的制作位置，一行命名它们，锚点，并说在循环中查看它们或用 `--repair off` 切割它。 包裹跳跃的地方，一行说明尝试了哪些宽度以及为什么每个宽度都被拒绝，像拍摄一样被切割。 在 `--repair auto` 下没有找到 RIFE 的地方，一行表示在包裹周围没有制作框架，并命名为 `sprite-gen rife install`。 在一个框架在其轮廓内交叉淡化两个图纸的情况下（`crossfade` over 0.015），它被保留并命名为 `warning:` 线。
 
-## 3. The jolt index — reported on every walk, a gate only when asked
+<a name="3-the-jolt-index--reported-on-every-walk-a-gate-only-when-asked"></a>
+## 3. jolt index — 报告每次行走时，只有当被问到
 
-A loop whose steps change unevenly jolts even when no single step is a jump. Every walk or run
-loop's report carries `jolt`, measured on the loop as it will play (after section 2's repair):
+一个循环时，它的步伐变化不均匀地震动，即使没有一个步骤是跳跃。 每次步行或跑步
+循环的报告都带有 `jolt`，在循环中测量（第 2 节修复后）：
 
-| Field | What |
+| 字段 | 什么 |
 |---|---|
-| `index` | the **jolt index**: for every step, how far its coverage change strays from the mean of its two neighbours' changes; the mean of that over the median step. 0 for even steps; alternating big and small steps read high |
-| `hair_index` | the same inside the hair box |
-| `step_max_over_median` | the largest step over the median (what section 2 repairs) |
-| `head.x`, `head.y` | the head's place frame by frame in % of the body's height over the loop: x (sideways) the coverage centroid of the top fifth, y (up and down) the body's top line. Each: `step_max_pct` (largest move in one frame), `step_median_pct`, `max_over_median`, `range_pct`, `worst_into_frame` |
-| `reference`, `warnings` | the reference bounds (jolt index **0.43**, head sideways step **0.75** % of the body height) and what exceeds them, in words |
-| `seam_pop` | the top band's jump into the loop's first frame over the loop's median step ("The seam pop" below); a pop over `--seam-pop-max` refuses the loop, the gate's word in `seam_pop_gate` ("The seam pop gate" below). |
-| `gate`, `gated`, `over`, `passed` | the bounds the caller passed, whether they were enforced, what exceeded them |
+| `index` | **JOLT INDEX**：对于每一步，多远 它的覆盖范围偏离了两个邻居的变化的平均值； 中值步骤的平均值。 均匀步长为 0； 交替大步和小步读取高 |
+| `hair_index` | |
+| `step_max_over_median` | 中位数最大的一步（第 2 节维修） |
+| `head.x`, `head.y` | 身体上方身高的百分比：X（侧身）顶部五分之一的覆盖质心，Y（上下）身体的顶线。 每个：`step_max_pct`（一帧内最大移动）、`step_median_pct`、`max_over_median`、`range_pct`、`worst_into_frame` |
+| `reference`, `warnings` | 参考边界（JOT INDEX） **0.43**，头部侧身步 **0.75** 身体高度的百分比 超越它们，用字 |
+| `seam_pop` | 跳入环路的第一帧 循环的中值步骤（“接缝弹出”）； 在 `--seam-pop-max` 上的一个弹出窗口拒绝了环路，这是 `seam_pop_gate` 中的 GATE 字（下方的“缝合流行门”）。 |
+| `gate`, `gated`, `over`, `passed` | 调用方通过的范围，是否强制执行，超出它们的范围 |
 | `measured` | `after the jump repair` or `as filmed` |
 
-**By default nothing fails on the jolt.** A loop beyond a reference bound is kept, its report
-lists the reason under `warnings`, and `video-loop` prints a
-`video-loop: warning: … (reference bound; the loop is kept …)` line on stderr. The aim is fewer
-refilms — section 2 repairs what it can without a new clip — and the reference bounds rest on
-too few judged takes to refilm on (below). The seam pop is the exception: it is a gate by default
-("The seam pop gate" below).
+**by 默认值 在jolt.**上失败的一个循环被保留，它的报告
+列出了`warnings`下的原因，`video-loop`打印a
+`video-loop: warning: … (reference bound; the loop is kept …)` 线路上的线路。 目标是更少的
+翻膜——第 2 节在没有新剪辑的情况下修复了它所能做的事情——并且参考范围取决于
+的参考范围，因为很少有判断需要重新拍摄（下图）。 Seam pop 是例外：它默认是一个门
+（下面的“缝合流行门”）。
 
-**A gate only when asked.** `--jolt-max` and/or `--head-step-max` turn the bound passed into a
-gate on the repaired loop: beyond it the loop fails with
-`video-loop: loop jolts — … regenerate the clip`, which a caller that buys a new clip can match.
-Only the bounds passed are checked. With `--repair off` the loop is cut and reported as filmed,
-never gated. A frame the head cannot be tracked in is named rather than read as smooth.
+**显式设置阈值时才启用检查。** `--jolt-max` 和 `--head-step-max` 可以单独或同时设置。修复后的循环一旦超过所设阈值，命令就会报错 `video-loop: loop jolts — … regenerate the clip`。调用方可据此识别需要重新生成片段的情况。
+使用 `--repair off` 时，程序直接裁切原始片段，按原始画面生成报告，并跳过阈值检查。报告会标明无法跟踪头部的帧，以免将缺失数据误读为平滑运动。
 
-### Where the reference bounds come from — 46 takes, 2026-10-03
+<a name="where-the-reference-bounds-come-from--46-takes-2026-10-03"></a>
+### 参考边界来自哪里 — 46 拍摄，2026-10-03
 
-Eight-direction SD set, five generated views, Pro and Lite, four filming rounds (46 loops cut by
-`video-loop --anchor motion-auto`), measured on the strip cells before and after section 2's
-repair. Eleven of them were judged by the maintainer: nine kept for the final sets, two
-refused for how they move — a Lite side walk whose every step alternated (its sibling take was
-"completely natural"), and a Lite back-diagonal walk whose head "jumps".
+八向 SD 设置，五个生成视图，专业和精简，四轮拍摄（46 个环路切割） 由
+`video-loop --anchor motion-auto`，在第 2 节的
+修复之前和之后在条带单元上测量。 其中11个由维护者评判：最后一组保留了9个，两个
+拒绝了它们的移动方式——一个精简的侧面步行，每个步骤交替进行（它的兄弟姐妹是
+“完全自然”），以及 Lite 后对角行走，其头部“跳跃”。
 
-| After the repair | min | p25 | median | p75 | p90 | max | the 9 kept reach | the 2 refused |
+| 修复后 | MIN | P25 | 中值 | P75 | P90 | 最大 | 9 保持到达 | 2 拒绝 |
 |---|---|---|---|---|---|---|---|---|
-| jolt index | 0.055 | 0.178 | 0.212 | 0.243 | 0.260 | 0.414 | 0.414 (Pro back diagonal) | 0.237 (side), 0.196 (back diagonal) |
-| head sideways step, % | 0.18 | 0.43 | 0.68 | 0.83 | 1.07 | 1.71 | 0.68 | 0.27 (side), **0.82** (back diagonal) |
-| head top-line step, % | 0.49 | 0.98 | 1.24 | 1.71 | 2.47 | 3.17 | 2.42 (Lite back view) | 0.75, 1.71 |
+| JOLT 索引 | 0.055 | 0.178 | 0.212 | 0.243 | 0.260 | 0.414 | 0.414（PRO反向对角线） | 0.237（侧），0.196 （后对角线）|
+| 头部横向步进，% | 0.18 | 0.43 | 0.68 | 0.83 | 1.07 | 1.71 | 0.68 | 0.27 （侧），**0.82**（后对角）|
+|头顶线 步骤，% | 0.49 | 0.98 | 1.24 | 1.71 | 2.47 | 3.17 | 2.42(Lite Back View) | 0.75, 1.71 |
 
-Before the repair the jolt index's median was 0.258 (max 0.456) and the head sideways step's
-0.70 % (max 2.88 %): the repair lowers both.
+JOLT 指数的中位数为 0.258 (max 0.456) 和 HEAD 侧向 STEP 的
+0.70 % (max) 2.88 %)：修复降低了两者。
 
 Read:
 
-- **The head's sideways step is the only measure that separates the judged takes**: every kept
-  take stays at or under 0.68 %, the back-diagonal take refused for its head moves 0.82 %. The
-  reference 0.75 sits between them.
-- **The jolt index does not separate them.** The refused side walk (0.237) sits inside the kept
-  range, and a kept Pro back-diagonal walk reads 0.414 here — 0.4225 on the full-size cut frames
-  `video-loop` itself reads (section 5). Any bound under that would flag a kept take, so the
-  reference (0.43) sits at the kept takes' edge and flags nothing in this set. An alternating jolt
-  like that side walk's is a known miss of this index.
-- **The top line is reported, not bounded**: a walk seen from behind bobs more (the kept Lite
-  back view reaches 2.42 %), so one bound would flag kept back views or pass the refused one Only its
-  step into the first frame is weighed, against the loop's own steps (below).
-- **Why no gate by default**: at the reference bounds, 18 of the 46 takes exceed one — 16 of 30
-  Lite, 2 of 16 Pro, none of the nine kept. Lite's head sways about three times as far as Pro's,
-  so as a default gate it would refilm about every other Lite walk: the opposite of the aim, on
-  the strength of two refusals. The bounds stay a reference until more takes are judged.
+- ** 头部侧向是分隔被判定的 take** 的唯一措施：每个保持
+  保持在或低于 0.68 %，后对角线拒绝因其头部移动 0.82 %。
+  参考 0.75 位于它们之间。
+- **The Jolt index 不将它们分开。** 拒绝侧行走 (0.237) 位于保存的
+  内 范围，以及保持专业后对角行走在此处读取0.414 — 0.4225 全尺寸剪切帧
+  `video-loop` 本身读取（部分） 5)。 任何绑定在其下的任何绑定都将标记一个保持的拍摄，因此
+  引用 (0.43) 位于保持的 take' 边缘，并且在该集合中没有标记任何内容。 像 The Side Walk 一样的交替 Jolt
+  是该索引的一个已知缺失。
+- ** 顶线报告，不边界**：从bobs后面看到的步行更多（保留的lite
+  后视图到达 2.42 % %，因此一绑定会保留视图或仅通过
+  步骤进入第一帧，与循环自己的步骤（下图）进行权衡。
+- **why not gate by gate **：在参考范围内，46 次中有 18 次超过 1 — 30 个
+  精简版，16 位中的 2 名，没有一个人保留。 lite的头像Pro的三倍左右摇晃，
+  ，因此作为默认的门，它将重新拍摄关于每一个其他精简行走：与目标的对立面，在
+  两次拒绝的强度。 界限一直是参考，直到判断更多的镜头。
 
-### The seam pop — a part held above the head, swinging on its own beat
+<a name="the-seam-pop--a-part-held-above-the-head-swinging-on-its-own-beat"></a>
+### seam pop — 一个部分在头顶上摆动，在自己的节拍上摆动
 
-A staff, a flag or a raised spear can sway on a beat of its own, slower than the steps. A cut one
-step long then ends with it somewhere else: the body closes at the wrap and the held part jumps.
-The seam ratio does not see it — it is an area measure, and a thin rod moved many times its usual
-step changes few pixels — and the head's sideways bound above sees it only when the jump is large
-in absolute terms. What sees it is the top band of `head.x`/`head.y`: on a body holding something
-higher than its head, that band is the tip of what it holds.
+a 杖、旗帜或升起的长矛可以自行摆动，比台阶慢。 一个切割一个
+台阶，然后在其他地方结束：身体在包裹处闭合，保持的部分跳跃。
+接缝比例看不到它——它是一个区域测量，一根细杆移动了它通常的
+步长的几个像素 - 并且头部的侧面被绑在上面，只有在跳跃大的时候才能看到它
+绝对值。 看到它的是 `head.x`/`head.y` 的顶级带：在一个身体上握着比它的头高的东西
+，那个带是它所拥有的尖端。
 
-Every walk and run loop's `jolt` carries `seam_pop` (`repair.seam_pop`), measured on the loop as it
+每次行走和运行循环的 `jolt` 携带 `seam_pop` (`repair.seam_pop`)，在环路上测量
 plays:
 
-| Field | What |
+| 场 | |
 |---|---|
-| `x`, `y` | per axis of the top band: `wrap_pct` (its step from the last frame into the first, % of the body height), `step_median_pct` (the loop's median step), `wrap_over_median` (the wrap over the median, the median a pixel at least: a step under a pixel is the tracker's rounding) and `wrap_is_largest` |
-| `pop` | the larger `wrap_over_median` of the axes whose largest step is the wrap; 0 when neither's is |
-| `reference`, `pops` | the bound (**10**, `repair.SEAM_POP_REFERENCE`) and whether `pop` exceeds it |
+| `x`, `y` | 每轴上行：`wrap_pct`（其从最后一帧到第一个体高的百分比），`step_median_pct`（环路的 中值步长），`wrap_over_median`（中值上的包裹，中值一个像素的中值：像素下的一步是跟踪器的舍入）和`wrap_is_largest` |
+| `pop` | 较大的 `wrap_over_median` 轴的最大步长是包裹； 0 未为 |
+| `reference` 时，`pops` | 绑定 （**10**，`repair.SEAM_POP_REFERENCE`）以及`pop`是否超过|
 
-- **Only the wrap, and only when it is the largest step.** The question is whether the cut closes,
-  not whether the top moves: a walk seen from behind bobs, and hair redrawn every frame jumps
-  inside the loop as much as at the wrap — for either the wrap is ordinary, and `pop` stays 0.
-- **`--anchor motion-auto` chooses again.** The search measures the same thing on the frames it
-  chooses from (moved by the analysis translation, `loop.wrap_pop_on`), for its first choice only.
-  If that pops, every candidate is measured, and among those that do not pop it takes the scores
-  within the usual 15 % of the best and the smallest pop (`cycle.seam_pop`: `first_choice`,
-  `applied`, `measured`, `unread`, `chosen`). A first choice that does not pop is kept, and nothing past it
-  is measured, so a loop without such a part is cut exactly as before. If every candidate read pops,
-  the first choice is kept (`why`), and the gate then reads it as every motion-auto cut is read before
-  it is cut ("The seam pop gate" below). Once the first choice pops, the held
-  part is read below its top too, and the cut may come out two steps long ("The held side" below).
-- **A cut whose top cannot be read is not one that closes.** A frame with nothing in the top band
-  (a tip flung far above the rest in one frame) leaves the cut without a jump to read: it is
-  recorded `skipped` (why) in place of `pop` — `first_choice.skipped`, or on a candidate row
-  `seam_pop: null` with `seam_pop_skipped` — and counted under `unread`, apart from `measured`.
-  It is never chosen on; a first choice that cannot be read is kept, nothing past it is measured,
-  and `jolt.warnings` says the head could not be tracked.
-- **A pop over the bound fails the loop:** a walk or run loop whose pop is over the bound is refused
-  ("The seam pop gate" below). When the gate refuses, the pop is not also printed as a warning line
-  and is not in `jolt.warnings`: the refusal says it. With the gate off, a pop over 10 is the warning
-  line `video-loop: warning: the top of the silhouette jumps into the loop's first frame up or down …
-  (over 10x): a part held above the head swings on its own beat and does not close at this cut` in
-  `jolt.warnings`, as before. A sideways jump into frame 0 that the head bound already names is not
-  said twice. A fixed or `--cycle periodic` cut is not chosen again, and the gate refuses it.
-- **The bound** sits between walks holding a staff that swings on its own beat and walks without
-  one, both on the cut as it plays and on the source frames the cut is chosen from. The synthetic
-  walker of `tests/video/test_loop_prop_seam.py` — steps every 24 frames, a staff above its head swaying every 61 — reads 12 to 18 at the cuts the area
-  measure alone chose, and 0 at the cuts chosen again.
-- **What it does not see**: a held part that never reaches the top band (a spear held level, a
-  sword at the hip). The lower end of a staff whose top closes while the shaft still swings about the
-  hand is read by the held side below, behind this pop.
+- **only wrap，而且只有当它是最大的步骤时才是。** 问题是切割是否关闭，
+  不是顶部是否移动：从 bobs 后面看到的步行和头发 重绘每一帧在循环内的
+  和包装一样跳跃-因为要么包裹是普通的，`pop`保持0。
+- **`--anchor motion-auto` 再次选择。** 搜索在其
+  选择的帧上测量相同的东西（由分析翻译移动， `loop.wrap_pop_on`），仅限其首选。
+  如果弹出，则测量每个候选者，在那些不弹出的那些中，它需要
+  在通常的 15% 的最佳和最小 pop 内的分数 (`cycle.seam_pop`: `first_choice`、
+  `applied`、`measured`、`unread`、`chosen`）。 保留一个不弹出的第一个选择，并且没有测量过它
+  ，因此没有像以前那样切割一个没有这样的部分的环。 如果每个候选人读出 POP ，
+  保留第一个选择（`why`），然后在
+  切割之前读取每个 motion-auto 切割（“接缝弹出门”）。 一旦第一个选择弹出，持有的
+  部分也会在其顶部下方读取，并且切割可能会长出两步长（“下面的“保持侧”）。
+- **a cut top not readed 不是一个关闭的.** 顶带中没有任何内容的帧
+  （一个尖端远高于其他部分 一帧）离开剪辑，无需跳转即可读取：
+  记录的 `skipped`（为什么）代替 `pop` — `first_choice.skipped`，或在候选行上
+  `seam_pop: null` 以 `seam_pop_skipped` ——并计入 `unread`, 除 `measured`.
+  它从未被选中； 无法读取的第一个选择是保留的，没有任何超出它的测量值，
+  和 `jolt.warnings` 表示无法跟踪头部。
+- **a pop over the loop failure:** 一个pop超越边界的walk或run循环被拒绝
+  （“缝合流行门” 下面）。 当大门拒绝时，POP 也不会打印为警告行
+  ，并且不在 `jolt.warnings` 中：拒绝说明。 关闭大门，超过 10 的弹出是警告
+  线路 `video-loop: 警告：剪影的顶部向上或向下跳入循环的第一个帧中……
+  （超过 10 倍）：在头部上方摆动的部分在自己的节拍上摆动，并且在这个剪辑中没有关闭`in
+  `jolt.warnings`，和以前一样。 a 侧身跳入第 0 帧，头部已经命名不是
+  说了两次。 不再选择固定或 `--cycle periodic` 切割，门拒绝它。
+- **THE BOUND** 坐落在步行之间
+  一，在切割时和在源帧上选择切割。 合成
+  `tests/video/test_loop_prop_seam.py` 的行者 — 每 24 帧的步数，每 61 帧的工作人员在其头顶上摇摆 — 在切割区域时读数为 12 到 18
+  单独选择，在削减再次选择时为 0。
+- ** 不看什么 see**: 一个永远不会到达顶带的保持部分（长矛持有的水平，一个
+  剑在臀部）。 工作人员的下端，其顶部关闭，而竖井仍在摆动
+  手在下面的手中被握住，在这个流行音乐后面。
 
-### The seam pop gate
+<a name="the-seam-pop-gate"></a>
+### 接缝流行门
 
-The seam pop gate refuses any walk or run loop whose seam pop exceeds `--seam-pop-max BOUND|off` (default 10, the existing constant `repair.SEAM_POP_REFERENCE`). The metric `jolt.seam_pop` measures how far the top band of the silhouette (the head, or a part held above it such as a staff, a flag, or a raised spear) jumps from the loop's last frame into its first, over the loop's median step (`pop`), read on the loop as it plays, after jump repair. A pop exactly at the bound passes. The gate applies to every walk or run loop whose cut is gated by its seam ratio, whatever chose the cut (`--cycle fixed`, a periodic search, `--anchor motion-auto`) and whether or not the repair ran (`--repair off` included). When the gate refuses, the failure line is `video-loop: loop seam pop <pop> exceeds <bound> (<kind> length <L> frames from <start>): the top of the silhouette jumps into the loop's first frame up or down <percent> % of the body height, <ratio>x its median step — the loop does not close at its top; cut it where it does, or regenerate the clip`. It names the pop, the bound, the cut (kind, length, first frame) and, in words, how far and how many times its median step the top jumps, up or down and/or sideways: each axis whose largest step is the wrap and whose wrap is over the bound. The pop is not also printed as a warning line and is omitted from `jolt.warnings`.
+接缝弹出门拒绝接缝弹出超过 `--seam-pop-max BOUND|off` 的任何行走或运行环路（默认为 10，现有常数 `repair.SEAM_POP_REFERENCE`）。 公制 `jolt.seam_pop` 测量轮廓的顶部带（头部或其上方的部分，例如手杖、旗帜或升高的长矛）从循环的最后一帧跳到它的第一帧，超过循环的中值步长。 （`pop`），跳跃修复后，在循环播放时读取循环。 正好在绑定的通道上弹出。 大门适用于切割按其缝隙比例控制的每一个行走或运行环路，无论选择何种切割（`--cycle fixed`，周期性搜索，`--anchor motion-auto`）以及是否修复运行（`--repair off`） 包括在内）。 当门拒绝时，故障线为 `video-loop: loop seam pop <pop> exceeds <bound> (<kind> length <L> frames from <start>): the top of the silhouette jumps into the loop's first frame up or down <percent> % of the body height, <ratio>x its median step — the loop does not close at its top; cut it where it does, or regenerate the clip`。 它将pop、bound、cut（种类、长度、第一帧）以及它的中值阶跃的距离和次数的次数命名为pop，上下跳跃，向上或向下and/or：每个轴的最大步骤是包裹和包裹在 绑定。 POP 也不是作为警告行打印的，并且从 `jolt.warnings` 中省略。
 
-The report gains `seam_pop_gate` on every walk or run loop, printed in the CLI summary and retained in failed reports:
+报告在每次行走或运行循环中获得 `seam_pop_gate`，在 CLI 摘要中打印并保留在失败报告中：
 
-| Field | What |
+| 字段 | 什么 |
 |---|---|
 | `verdict` | `passed`, `refused`, `unreadable`, `off`, or `not-applicable` |
-| `max` | The bound, or `null` when off |
-| `pop` | The pop read, or `null` when unreadable |
-| `why` | Explains why the top band could not be read for `unreadable`, or `a pinned cut is gated by its pin` for `not-applicable` |
+| `max` | 关闭时 `null` |
+| `pop` | 流行阅读，或 `null` 不可读的时候 |
+| `why` | 解释了为什么无法读取 `unreadable` 的顶部频带，或 `a pinned cut is gated by its pin` 用于 `not-applicable` |
 
-- **Check order:** The seam pop gate is checked after the seam gate and the step gate. A cut those refuse is refused by them, with the same line as before.
-- **Unreadable top band:** A loop whose top band cannot be read (a frame with nothing in the top band, for example `a loop frame has no head to track`) is not refused: `seam_pop_gate.verdict` is `unreadable` with `why`, and the existing warning line that the head could not be tracked is still printed. It is never passed quietly.
-- **Pinned clips:** A pinned clip (`--cycle pinned`) is not gated by it: its gate is its pin, as for the seam ratio. Its verdict is `not-applicable`, with `why` set to `a pinned cut is gated by its pin`.
-- **Disabling and `--seam-max`:** `--seam-pop-max off` turns the gate off: the pop is reported, and a pop over 10 is the warning line `video-loop: warning: the top of the silhouette jumps into the loop's first frame up or down … (over 10x): a part held above the head swings on its own beat and does not close at this cut` as before. The flag `--seam-max` does not lift this gate. A `--seam-max` past 2.5 lifts the step gate and the fixed cut's step count refusal because those read the same distance the seam ratio reads; the seam pop reads the place of the top band, a measure in the family of `--jolt-max` and `--head-step-max`.
-- **Pre-cut checks under `--anchor motion-auto`:** Before a cut is taken, candidate cuts are read as the gate reads the loop, their frames corrected as the cut will be (`loop.corrected_cut`, one correction a cut for the seam and the pop: `loop.CutOnCells`) and checked for wrap jump (`repair.seam_pop_of`), short of jump repair. First, the search cut, after the top band has chosen again where it popped, is read; where the gate would refuse it, the next candidate in search order (equivalent cuts earliest first, then the rest best first) is read, taking the first of up to four cuts (`local_cycle.SEAM_TRIES`) the gate does not refuse. Where the gate would refuse all four, the first choice stays and the gate refuses it on the loop. This is recorded in `cycle.seam_pop_gate` (`max`, `tried`, `applied`, `why`). Second, among cuts of two steps chosen by foot crossings, cuts passing the seam gate are read for pop; the first of four cuts passing both gates is taken, adding `pop`, `pop_gate`, and `pop_skipped` to `step_count.seam_gate.tried` and `step_count.search`. Every motion-auto run corrects the search cut once before cutting it.
-- **Byte for byte identity and synthetic results:** With the gate off, or wherever the gate passes, the gate changes no cut and no file: loop files are byte for byte what the previous engine gives, save an `--anchor motion-auto` cut taken in place of a first choice the gate would have refused before the cut. In synthetic tests on a standing rod walk, a fixed cut whose tip drops 11 px reads a pop of 11.0 and is refused, while a 9 px drop reads 9.0 and passes. Under `--anchor motion-auto`, the pop read before the cut equals the loop's own reading (6.0 drawn a frame each, 5.0 on twos), allowing a bound of 3 to drop that cut for the next candidate with pop 0.0.
+- **检查订单：** 在接缝门和步进门之后检查接缝弹出门。 切割那些垃圾被他们拒绝，与以前相同的路线。
+- **Unreadable 顶带：** 无法读取顶部频段的循环（顶带中没有任何内容的帧，例如 `a loop frame has no head to track`）： `seam_pop_gate.verdict` 是`unreadable` 和`why`，目前仍打印出无法追踪的磁头的警告行。 它永远不会安静地过去。
+- **PINNED Clips:** 固定夹 (`--cycle pinned`) 未被其选通：其栅极是其引脚，如接缝比。 它的判决是 `not-applicable`，`why` 设置为 `a pinned cut is gated by its pin`。
+- **禁用和 `--seam-max`:** `--seam-pop-max off` 关闭门：报告弹出，弹出超过 10 是警告行 `video-loop: warning: the top of the silhouette jumps into the loop's first frame up or down … (over 10x): a part held above the head swings on its own beat and does not close at this cut` 和以前一样。 旗帜 `--seam-max` 不抬起这个门。 一种 `--seam-max` 过去 2.5 提起步进门和固定切割的步数拒绝，因为那些读数与接缝比例读取的距离相同； Seam Pop 读取顶级带的位置，这是该系列中的一个度量 `--jolt-max` 和 `--head-step-max`.
+- **PRE-CUT 检查在 `--anchor motion-auto`:** 切割之前，读取候选切割在门读取循环时读取，它们的帧将被校正 （`loop.corrected_cut`，一道修正接缝和POP：`loop.CutOnCells`）和检查包裹跳跃（`repair.seam_pop_of`），没有跳跃修复。 首先，在顶部波段再次选择弹出的位置后，搜索剪辑被读取； 在门将拒绝的地方，搜索顺序中的下一个候选（等效先切最早，然后其余最好的先）被读取，取出最多四个切割中的第一个（`local_cycle.SEAM_TRIES`）门没有拒绝。 门会拒绝所有四个的地方，第一个选择停留，门在环路上拒绝它。 这记录在 `cycle.seam_pop_gate`（`max`、`tried`、`applied`、`why`）中。 其次，在脚线选择的两个台阶的切割中，通过缝合门的切口被读取为流行音乐； 通过两个门的四个切割中的第一个，将 `pop`、`pop_gate` 和 `pop_skipped` 添加到 `step_count.seam_gate.tried` 和 `step_count.search`。 每次运动自动运行在切割之前都会校正搜索切割一次。
+- **BYTE 用于字节标识和合成结果：** 带门关闭或门通过的任何地方，门变无剪切和无文件：循环文件是字节字节 以前的引擎给出，除了一个 `--anchor motion-auto` 切割，代替了大门会在切割之前拒绝的第一选择。 在立杆行走的合成测试中，尖端下降 11 像素的固定切割读取 11.0 的弹出并被拒绝，而 9 像素的下降读数为 9.0 并通过。 在`--anchor motion-auto`下，切割前的POP读数等于循环自身的读数（6.0每画一帧，5.0上两张） 弹出 0.0。
 
-### The held side — a staff that closes at the top and swings below the hand
+<a name="the-held-side--a-staff-that-closes-at-the-top-and-swings-below-the-hand"></a>
+### 手持侧——在顶部关闭并在手下摆动
 
-A staff turns about the hand as the arm that holds it swings: once a cycle, two steps. One step on
-it is back in the same place at the top band, moving the other way. Where the legs are drawn alike
-the search reads that step as the cycle (the legs are back in place, near and far swapped), and a
-cut one step long taken there closes the top — `seam_pop` reads nothing — while the shaft under the
-hand swings back at the wrap. No cut one step long closes such a staff; a cut two steps long — the
-cycle — does.
+的工作人员在握住它的手臂上转动手臂，手臂摆动：一次循环，两步。 在
+上的一步，它回到了顶部波段的同一个地方，以另一种方式移动。 在画腿的位置相似
+搜索显示该步骤（腿部回到原位，近距离和远端交换），
+切割一步长，关闭顶部 - `seam_pop` 无读数 — 而
+手在包裹处摆动。 不切断一步长关闭这样的工作人员； 切割两步长——
+循环——确实如此。
 
-Nothing that reads the whole silhouette sees it on its own. On a walk without a held part the
-silhouette's outer edges are hair, an arm or a foot, and a local jump at the wrap — read per tile,
-per row edge, on thin parts only, or as a repeat one cycle on against two — reads as high on some
-walks without a staff as on a staff that does not close. So the held side is read **only behind
-the seam pop**: on a search whose first choice popped at the top, where the top band has found that
-something is held, and on which side of the body.
+没有任何读取整个轮廓的东西自己都能看到它。 在没有固定部分的行走中
+轮廓的外缘是毛发、手臂或脚，以及包裹处的局部跳跃 — 每排读数、
+每行边缘、仅在薄部分上或作为重复一个周期 对抗两个——在一些
+上读起来很高，没有工作人员的步行就像没有关闭的工作人员。 因此，保持的一侧被读取 **only 后面的
+接缝 pop**：在搜索中的第一个选择在顶部弹出，顶级带发现
+有什么东西被拿着，身体的哪一侧。
 
-`repair.held_edge`, on the frames the search chooses from (moved by the analysis translation,
+`repair.held_edge`，在搜索选择的帧上（由分析翻译移动，
 `loop.HeldEdge`):
 
-| Step | What |
+| 步骤 | 什么 |
 |---|---|
-| side | the side of the body's centre the top band sits on, for the popping first choice (`repair.held_side`) |
-| edge | per row of the silhouette, its outermost column on that side (`repair.side_edges`) |
-| per row | a loop closes where its last frame is the clip's frame before its first, and its first the clip's frame after its last: those two places, and the steps into and out of each against the clip's own steps there (a part back in its place but moving the other way swings back at the wrap), their mean over the row's median step inside the loop — a floor of 0.5 % of the body height, a pixel at least |
-| `seam` | the 80th percentile over the rows; the held side `closes` under **1.2** (`repair.HELD_EDGE_REFERENCE`) |
+| 侧 | 车身中心的一侧 顶带坐着，为弹出首选 (`repair.held_side`) |
+| EDGE | 每排轮廓，其最外侧列在那一侧 (`repair.side_edges`) |
+| 每行 | A 循环关闭，其中最后一帧是剪辑的帧，在其最后一帧是剪辑的帧，它的第一个剪辑框架在最后一个：这两个位置，以及进入和 在每个环中的每个步骤中（一个部分在它的位置，但在另一个方向上移动，它们的平均值在循环内的行中步幅中 - 0.5 的底板的身体高度百分比，至少一个像素 |
+| `seam` | 行的第 80 个百分位数； 保持的一面 `closes` 下 **1.2** (`repair.HELD_EDGE_REFERENCE`) |
 
-A cut with fewer than two clip frames on either side has nothing to read its wrap against: it is
-`skipped` (why), counted under `unread`, and never chosen.
+两边少于两个剪辑帧的剪辑没有任何内容可读：它是
+`skipped`（为什么），计数在 `unread` 下，并且从不 选择。
 
-`--anchor motion-auto`, once its first choice pops (`cycle.seam_pop.held_edge`: `side`, `reference`,
-`measured`, `unread`, `doubled`, `chosen`, and `two_step` when it looked there):
+`--anchor motion-auto`，一旦首选弹出（`cycle.seam_pop.held_edge`：`side`，`reference`，
+`measured`、`unread`、`doubled`、`chosen`和`two_step`：
 
-1. Among the candidates whose top does not pop, those whose held side closes: the scores within the
-   usual 15 % of the best, then the smallest held seam (`doubled: false`). A candidate row carries
-   `held_edge` (`null` with `held_edge_skipped` where it could not be read).
-2. If no candidate closes it: **windows twice a candidate's length** (every length 2L − 1 to 2L + 1
-   for a candidate length L, at every start the clip holds). The candidate was one step; such a
-   window is two — **one cycle** — of a repeat the search confirmed, not itself seen repeating: a
-   three-second clip cannot show a window that long twice. One whose held side closes and whose top
-   does not pop (a top that cannot be read is not taken) is cut, the smallest held seam first
-   (`doubled: true`). The report says what it is: `cycle.steps` is `{"count": 2, "by": "held-edge",
+1. 在顶部没有弹出的候选人中，那些被占据的人：
+   通常最好的 15%，然后是最小的保持接缝 (`doubled: false`)。 候选行携带
+   `held_edge`（`null` 与 `held_edge_skipped` 无法读取的地方）。
+2. 如果没有候选者关闭它：**WINDOWS 一个候选长度的长度**（每长度2L - 1到2L + 1
+   对于候选长度 L，在每次开始时，剪辑都保持）。 候选人是一步； 这样的一个
+   窗口是两个 — **one Cycle** — 的重复搜索确认，本身未见重复：
+   三秒钟的剪辑不能显示两倍长的窗口。 一方关闭，其顶部
+   不弹出（无法读取的顶部）被切割，首先保持最小的接缝
+   （`doubled: true`）。 报告说它是什么：`cycle.steps` 是 `{"count": 2, "by": "held-edge",
    "step_lengths": [...]}` — the candidate lengths it is two of, each one step — `cycle.period_local`
-   is its own length (it is screened as the one cycle it is), `cycle.coverage` says how much of a
-   second cycle the clip holds past it ("The step screen" below), `cycle.seam_pop.chosen.steps` is 2
-   and `strip.json` says `steps: 2`, which the set alignment reads (section 4). `two_step` records
-   the lengths tried and how many were `measured`, `unread`, `top_pops` and `closing`. An explicit
-   `--max-len` is the caller's ceiling on the cut and stays one: a window two lengths long over it is
-   not read (`two_step_capped`: `max_len`, `lengths_over`), and where every such length is over it,
-   nothing two lengths long is read at all. The state's default window is no ceiling here: without
-   `--max-len` every length is read.
-3. If no window one or two lengths long closes it, the top band's choice stands (as above),
-   `held_edge.chosen` records its seam, and `jolt.warnings` and stderr gain
-   `video-loop: warning: the held part does not close at the wrap on the right side of the
-   silhouette, below its top: 5.50x its rows' median step (over 1.2); no window one or two lengths
-   long closes it — it swings on a beat of its own`. Where `--max-len` kept windows two lengths long
-   from being read, the line ends `no window one length long closes it, and windows two lengths long
-   (47-49 frames) are over --max-len 25, so they were not read` instead; where the steps were counted
-   (`--steps`, below), `no window of the counted length closes it`. A side that could not be read is
-   said as well.
+   是它自己的长度（它被筛选为一个周期），`cycle.coverage` 说有多少
+   第二个周期 剪辑超越它（下方“步进屏幕”），`cycle.seam_pop.chosen.steps` 为 2
+   和 `strip.json` 说 `steps: 2`，设置对齐读取（第 4 节）。 `two_step` 记录
+   尝试的长度和 `measured`、`unread`、`top_pops` 和 `closing` 的数量。 显式
+   `--max-len` 是来电者在切割上的天花板并保持 1：一个窗口长两个长度是
+   未读取 (`two_step_capped`: `max_len`、`lengths_over`），如果每个这样的长度都在它之上，
+   根本没有读出两个长度。 该状态的默认窗口在这里没有天花板：没有
+   `--max-len` 每个长度都被读取。
+3. 如果没有窗口一或两个长度长关闭它，顶带的选择支架（如上），
+   `held_edge.chosen` 记录其接缝，以及 `jolt.warnings` 和 STDERR GAIN
+   `VIDEO-LOOP：警告：在
+   轮廓右侧的包裹处，保持的部分没有闭合，其顶部下方：5.50 倍其行的中值步长 （超过 1.2）； 没有窗口一或两个长度
+   long 关闭它 - 它在自己的 own`. Where `--max-len 的节拍上摆动，使窗口长度
+   阅读，行结束`没有窗口长度长关闭它，和两个长度的长
+   (47-49帧)超过--max-len 25，所以它们没有被读取`； 在计算步骤
+   （`--steps`，下文）的情况下，`no window of the counted length closes it`。
+   也说，无法读取的一面。
 
-A first choice whose top does not pop reads nothing here: a walk without a part held above its head
-is cut, written and warned about exactly as before.
+首选的首选这里没有弹出的内容：没有任何部分的步行
+与以前完全一样被切割、编写和警告。
 
-The bound sits between cuts that close a held staff and cuts where it swings back at the wrap. The
-synthetic walker of `tests/video/test_loop_prop_seam_held.py` — legs back every 24 frames, a staff
-turning about the hand every 48 — reads 2.0 to 5.2 at every cut one step long whose top closes and
-0 at the window two steps long taken; with the staff swinging every step instead it reads 0 to 0.5,
-and the cut stays one step long. Below a staff on a beat neither one step nor two closes (every 37
-frames) every cut one step long whose top closes reads 4.25 or more and no window two steps long
-closes: the top band's cut stands, and it is warned about.
+绑定位于关闭被固定工作人员的切口之间，并在其处向后摆动。 那个
+的合成步行者 `tests/video/test_loop_prop_seam_held.py` — 每 24 帧向后退一次腿，一个工作人员
+每48转动手 — 读取2.0 5.2 在每一个切割处，顶部关闭，
+0 在窗口两步长； 随着员工的每一步都在摆动，它的读数为 0 到 0.5，
+和切割保持一步长。 一个节拍下的一个工作人员没有一步或两个关闭（每 37 个
+帧）每个剪切一步长，其顶部关闭读数为 4.25 或更多，没有窗口两步长
+关闭：顶级乐队的剪辑支架，并被警告。
 
-- **What it does not see**: a held part on the other side of the body from the top band (the top
-  band names the side), and a held part whose cut needs more than two steps. A window two steps long
-  needs the clip to hold it with two frames either side: a three-second clip of 30-frame steps has
-  few starts for one. A one-step cut without a held part above the head is the step screen's
-  (below). `--cycle fixed` cuts any window ([loop review](loop-review.md)); a two-step cut made that
-  way carries no `steps`, and the set alignment asks for its count.
+- ** 不见的东西**：顶部带的主体另一侧的保持部分（顶部
+  带命名侧面），并保持 切割部分需要超过两步。 两步长的窗口
+  需要夹子将其固定在两侧两帧：一个 30 帧步长的 3 秒剪辑中，
+  很少启动。 头顶上方没有固定部分的一步切割是步进屏幕的
+  （下）。 `--cycle fixed` 切割任何窗口（[LOOP 评论](loop-review.md)）； 两步切割使
+  方式没有 `steps`，并且设置的对齐要求其计数。
 
-### The step count — two steps, read off the clip's crossings
+<a name="the-step-count--two-steps-read-off-the-clips-crossings"></a>
+### 步数 — 两步，读出剪辑的交叉点
 
-A walk cycle is two steps: the left foot forward once and the right once. Seen from the side or a
-diagonal, left foot forward and right foot forward are nearly the same silhouette, so a cut chosen by
-how its shape matches at the wrap can be one step (a half step loop: one foot goes forward) or three
-(the wrap puts the nearer foot back: a stomp in place), and a walk whose cycle the search window cannot
-hold, or whose tail repeats on its own beat, is cut one step long or not at all. Pixels cannot count
-the steps. The feet can: each step they pass each other once, a **crossing**, and a cut that covers two
-crossings, joined at the wrap where the walk itself goes on, is one cycle (`crossings.py`).
+步行周期是两步：左脚向前一次，右脚一次。 从侧面或
+对角线看，左脚前方和右脚向前几乎是相同的轮廓，因此由
+选择的切割在包裹处的形状如何匹配可以是一步（半步循环：一脚向前）或 三个
+（包裹将更近的脚向后：一个踩到位）和一个行走，其搜索窗口不能
+保持，或者其尾巴在自己的节拍上重复，被切断一步长或根本没有。 像素无法计算
+步骤。 脚可以：每一步他们互相经过一次，**CROSSING**，以及覆盖两个
+交叉口的切口，在行走本身的包裹处连接，是 一周期（`crossings.py`）。
 
-`--anchor motion-auto` reads the crossings of the frames it searched and records them in the report
-(`cycle.step_count`), whatever it cuts:
+`--anchor motion-auto` 读取所搜索的帧的交叉点并将其记录在报告
+(`cycle.step_count`) 中，无论其剪切：
 
-| Field | What |
+| 场 | WHAT |
 |---|---|
-| `mode` | `gap`: the feet are seen apart (the foot band's widest gap, `legs.FEET_APART`, in at least a fifth of the frames: side and diagonal views); `sign`: they are not, and the foot band's lean about the body's axis says which foot is nearer (front and back views) |
-| `crossings` | where the feet pass, in the search's frames (`read_from`: after a lead-in); a pair is a crossing whose middle the clip bounds but does not show |
-| `unconfirmed` | frames no reading confirms: a run of feet together cut by the clip's first or last frame that its twin does not confirm, the frames before the first side is seen, a change the clip ends on |
-| `step_range` | the clip's own step (the median between crossings) and the range a step must lie in, a factor of √2 either way |
-| `readable`, `why`, `alternation` | whether the clip shows its steps: three crossings or more, and in sign mode a lean that turns over a step on (correlation one step on at most **−0.7**, `crossings.ALTERNATION_MAX`) |
-| `cut`, `search` | the cut taken and the pixel search's own cut (or why it found none), each with its `verdict`, `code`, `k` (steps covered), `phase` and `ring` |
-| `cycles` | whether crossings mark cycles: `asked`, `interval`, `overlap`, `half`, `one`, `two`, `slack`, `cue` (`range`, `floor`, `swapped`, `one`, `says`, `why`; only with a view; `one` absent where `"alike"`; `says` is `"steps"`, `"alike"` or null), `bob` (`swing`, `rows`, `floor`, `twice`, `half`, `quarter`, `says`, `why`; `says` is `"cycles"` or null), `cycles` (`true` or `false`), `unwitnessed` (`true` only where nothing witnessed), and `why`; absent where not asked |
-| `stands`, `run_limit` | gap mode, the runs of the feet together longer than any pass (over `run_limit`, √2 times the median run the clip shows whole: whole, or cut by the first or last frame), recorded as pairs of frames; only where there is one |
-| `chosen_by` | `search` (kept), `two steps` (chosen on the count), and the search again where the count refutes its cut (`searched_again`) |
-| `declined` | the best two-step cut, where none closed and the search's cut stood: its `cut`, `phase`, whether it passed the gates (`gated`) and its `seam` |
+| `mode` | `gap`：双脚分开（脚带最宽的间隙， `legs.FEET_APART`，至少有五分之一的框架：侧视图和对角视图）； `sign`：不是，脚带绕身体轴线说哪个脚更近（正面和背面） |
+| `crossings` | 脚在搜索的帧中经过的地方（`read_from`：导入后）； 一对是中间片段的交叉点，但不显示 |
+| `unconfirmed` | 帧 确认：由剪辑的第一帧或最后一帧切割的双脚并未确认，在第一面看到之前的帧，更改剪辑在|
+| `step_range` | 视频本身的步长（交叉点间隔中位数），以及围绕该值乘除 √2 得到的范围 |
+| `readable`, `why`, `alternation` | 无论剪辑显示其步骤：三个交叉点或更多，在符号模式下，一个倾斜的倾斜度（最多一步相连） **−0.7**, `crossings.ALTERNATION_MAX`) |
+| `cut`, `search` | 被切割和像素搜索自己的切割（或为什么它没有找到），每个都带有 其`verdict`、`code`、`k`（涵盖的步骤）、`phase`和`ring` |
+| `cycles` | 是否交叉标记周期：`asked`、`interval`、 `overlap`、`half`、`one`、`two`、`slack`、`cue` （`range`、`floor`、`swapped`、`one`、`says`、`why`； 视图；`one` 缺失，其中 `"alike"`；`says` 为 `"steps"`，`"alike"` 或 NULL），`bob` （`swing`、`rows`、`floor`、`twice`、`half`、`quarter`、 `says`，`why`；`says`为`"cycles"`或NULL），`cycles`（`true`或 `false`）、`unwitnessed`（仅在没有见证的情况下`true`）和`why`； 缺席的地方不问 |
+| `stands`，`run_limit` | 间隙模式， 双脚在一起的时间比任何传球都长（超过 `run_limit`，√2 倍的中值运行 剪辑显示整个：整个或由第一帧或最后一帧切割），记录为成对的帧； 只有在有一个 |
+| `chosen_by` | `search`（KEPT），`two steps` 计数），并在计数反驳其切割时再次搜索 (`searched_again`) |
+| `declined` | 最好的两步切割，没有关闭和搜索的切割：它的 `cut`，`phase`，它是否通过门（`gated`）和它的 `seam` |
 
-**Counting a cut.** Every crossing counted is one the clip shows whole. A cut s/L plays frames s to
-s+L−1 and then frame s again where the clip itself plays frame s+L; the wrap joins two frames the clip
-never filmed side by side, so nothing the loop shows across it counts as a step. Every step the cut
-plays, on both sides of the wrap, lies in the step range (a stall, a stand with the feet together, a
-stomp fail it: `step-long`, `step-short`, `stand`, `head-stall`, `tail-stall`); the walk's phase
-(crossings so far, plus how far into the step) advances by k steps over the cut, and the wrap joins two
-points of a step that far apart, which must lie within [1/√2 − 1, √2 − 1] of a step (`seam`). What the
-clip does not show — a bounded crossing's middle, an open step's other end — is tried across its bound,
-and the verdict is the one every value gives (`bounds`, `open-count`). A **two** is k = 2 that way,
-with the loop as played showing exactly two crossings as well (`ring`); **refuted** is k steps, each
-seen (`one step`, `three steps`); anything else is **uncertain** and never taken as two. `phase` is how
-far the wrap is from joining the same point of the walk, in frames, the worst over the bounds.
+**COUNTING.** 每次交叉计数都是一 个剪辑显示的整体。 切割 s/L 播放帧 S 到
+S+L-1，然后再次帧 S，其中剪辑本身播放帧 S+L； 包裹连接两个帧 剪辑
+从未并排拍摄，因此环上显示的任何内容都不算作一步。 每一步，切割的
+在包裹的两侧都在步进范围内（一个摊位，一个脚的站立，一个
+STOMP失败它：`step-long`， `step-short`、`stand`、`head-stall`、`tail-stall`）； 步行阶段
+（到目前为止的交叉点，加上步进的距离）以 k 步的距离超过切口，包裹连接了距离相距很远的阶梯的两个
+点 [1/√2 − 1, √2 − 1] 步进 (`seam`)。 什么
+剪辑不显示 - 一个有界的十字路口的中间，一个开放的步骤的另一端 - 在它的边界上尝试，
+并且判断是每个值给出的一个值 (`bounds`, `open-count`）。 **two** 是 k = 2 的，
+与循环播放的正好显示了两个交叉点 (`ring`)； **REFUTED** 是 k 步，每个
+看到（`one step`，`three steps`）； 其他任何东西都是 **UNCERTAIN** 并且从不作为两个。 `phase` 是
+的包裹方式是如何将行走的同一点连接起来的，帧中最差的。
 
-**Crossings that mark cycles.** In gap mode (side and diagonal views) the step count reads a crossing
-where the feet meet on the screen, taking one crossing interval to be one step. That is wrong where the
-feet do not meet on the screen at every pass: the far foot passes hidden behind the near one (seen from
-behind on a diagonal), or a foot steps toward or away from the camera and passes the other apart (a front
-diagonal, a front view). There the feet meet once a cycle, the engine called a cycle one step, and two
-steps were two cycles: a loop twice as long as the walk's cycle, which then plays at half the walk's
-speed beside the rest of a set. Before any cut is judged,
+**crossings 标记循环。** 在间隙模式（侧视图和对角视图）中，步数读取交叉
+双脚在屏幕上相遇，采取一步的交叉间隔成为一步。 这是错误的，每次通过时，
+脚都没有在屏幕上相遇：远处隐藏在近处的后面（从对角线后面的
+看到），或者朝向或远离相机的一英尺步进或远离相机 （正面
+对角线，正面视图）。 那里的脚每循环一次，发动机称为循环一步，和两个
+步数是两个周期：一个循环是步行周期的两倍，然后在行走的
+速度的一半旁边播放。 在判断任何切割之前，
 `local_cycle.read_cycles(reading, distances, view=None, cue=None, cue_step=None, signals=None)` asks
-whether the crossings mark cycles instead of steps. It is asked only in gap mode, on a readable reading,
-and only where a pass can hide (`reading.overlap` over `crossings.HIDE_SHARE`, 0.5: the feet seen
-together over half the interval at a pass) or where the clip's view is given
-(`--view front|back|side|front_diagonal|back_diagonal`, default none) and is not `side`. From the side
-the legs a step on are one silhouette, as near as a cycle on, and the picture cannot tell; so a side clip
-with brief passes, or a clip with no view and brief passes, is not asked (the count stands exactly as
-before). `repeat_at(distances, span)` measures how far the clip lies from itself `span` frames on: the
-mean distance of every frame to the one a lag on, over the clip's mean step from one frame to the next,
-the nearer of the two whole lags about `span` (none where the clip holds under half a lag of frames past
-it). It is read at half the crossing interval (`half`), one interval (`one`) and two intervals (`two`).
-The picture passes where `one < half` (one interval on is nearer than the pose a half interval on) and
-`one <= two + CYCLE_SLACK` (`CYCLE_SLACK` = 0.5 of the mean step: one interval on is as near as two on).
-But the picture is the same a step on as a cycle on wherever the legs are drawn alike, so the picture
-cannot witness that an interval holds two steps. Neither can a foot cue's turn half an interval on: a
-light fixed on the screen shades the feet by how far apart they are drawn, whichever leg leads, so a walk
-whose crossings are its steps, its legs drawn alike, turns its cue over half an interval on just as a
-walk whose other leg leads a step on does; and a cue that merely moves (the no-view shade) says nothing
-about which leg leads. Read that way, a walk whose crossings are its steps was cut one step long and
-counted two steps: a half-cycle loop, with no warning. The crossings mark cycles only where a witness
-that reads no leg says the interval holds two steps: one line of the body, its top line
-(`legs.strike_signals` `top`, one row per frame) or its first solid row (`legs.body_signals` `first_row`),
-rising and falling twice an interval on the screen and over its feet, the same line in both places. The
-body rises and falls once a step whichever leg leads, so two rises an interval are two steps an interval.
-`local_cycle.bob_word(signals, interval)` reads the body's top line less its flow
-(`off_flow(top, interval)`), not the raw line. `local_cycle.off_flow(values, interval)` returns `values`
-(per frame) less their flow: each frame minus the mean of the interval about it (a moving average one
-interval long, its two end frames weighted by the part of a frame the interval covers), kept only over
-the frames the interval fits about (the first and last `ceil(interval/2 - 0.5)` frames drop out), and
-what is left minus its least-squares straight line. A rise and fall once or twice an interval averages to
-nothing over one interval and is left whole. A flow slower than the interval is taken out: wholly where
-it bends no more than a cubic (a constant, a straight drift, an arc, a cubic), in part where it is a slow
-sway a few intervals long. Its record: `swing` is the range of the line left over the body's median
-height; `rows` is that range in pixel rows. Where the clip is under an interval long so nothing is left:
-`says` null, `why` says its top line less its flow is not read. Where `swing` is under `BOB_FLOOR`
-(`0.005`) or `rows` is under `BOB_ROWS` (`2`): `says` null, `why` says the line's range less its flow is
-under 0.5 % of the body's height or 2 rows, so it does not rise and fall; `half` and `quarter` are not
-read. The top line is read in whole pixel rows, so a picture drifting up or down makes the line step a
-row up and down as it rounds, and that rounding, less its own mean over an interval, stays under 2 rows.
-Otherwise it reads the line left's correlation half an interval on (`half`) and a quarter of an interval
-on (`quarter`), both with `crossings.correlation_on` (each the larger of the two whole lags about the
-span). It says `"cycles"` only where `half` is `BOB_TWICE` (`0.28`) or more and `quarter` is `-BOB_TWICE`
-(`-0.28`) or less: the line is as it was half an interval on and turned over a quarter on, which is a
-rise and fall twice an interval. Otherwise null, and `why` gives both values. A rise and fall twice an
-interval is as it was half an interval on and turned over a quarter on; a step's bob (once an interval)
-is turned over half an interval on; any flow left over (slower than the interval) is as it was at both
-half and a quarter of an interval on, so it cannot pass the quarter test. A sway of the whole picture as
-large as the bob or larger, between about one and three intervals long, can hide a true bob, and then
-the crossings stay on steps with the warning (two intervals, named), not one cycle. It next reads `edge`,
-the number of frames whose lowest solid row is the frame's last row (`legs.body_signals` `edge`). Where
-any frame's is: `says` null, `why`: "its lowest row is the frame's last row in {n} of {N} frames: the
-feet may run off the frame, and the picture moving is not read off them". There the lowest row is the
-frame's, not the feet's. `local_cycle.twice_an_interval(values, interval)`: `values` (per frame) less
-their flow (`off_flow`), then a least-squares fit of a mean, the harmonic twice an interval (cos and sin
-of 4 pi k / `interval`) and the harmonic once an interval (cos and sin of 2 pi k / `interval`), k the
-frames left counted from the first; it returns the twice-an-interval harmonic as a complex amplitude
-(its cos coefficient less i times its sin coefficient), in the values' units: a line rising and falling
-a rows either way twice an interval reads a in magnitude. Lines read so over the same frames and
-interval subtract as they move. None where fewer than `BEAT_FRAMES` (`8`) frames are left. Where none:
-`says` null, `why`: "{name}'s rise and fall twice an interval is not read against its lowest row and
-upper body: under 8 frames are left less the flow". `{name}` in each `why` is the line's name, from
+是否交叉标记循环而不是步骤。 仅在间隙模式下询问它，在可读读取中，
+并且仅在通道可以隐藏的地方（`reading.overlap` over `crossings.HIDE_SHARE`，0.5：看到的脚
+在一次间隔的一半间隔）或给定剪辑视图的地方是
+（`--view front|back|side|front_diagonal|back_diagonal`，默认为 none），不是 `side`。 从侧面
+一步的腿上是一个轮廓，近似于一个循环，图片无法分辨； 因此，没有询问带有简短通行证的侧夹
+或没有视图和简短通行证的剪辑（计数与
+之前完全一样）。 `repeat_at(distances, span)` 测量夹子离自身的距离 `span` 帧：
+每帧到一帧的平均距离，超过剪辑从一帧到下一帧的平均步长，
+两个整个滞后的整个大约 `span` （没有一个 clip 在
+之后的半个帧滞后下）。 它以交叉间隔的一半（`half`）、一区间（`one`）和两个间隔（`two`）读取。
+图片通过了 `one < half` （一个 on 间隔 on 比 pose 半个间隔更近）和
+`one <= two + CYCLE_SLACK` 的图片 （`CYCLE_SLACK` = 0.5 的平均步长：1 个区间 ON 接近于 2 ON）。
+但图片与腿部绘制的任何地方的循环相同，因此图片
+无法目睹间隔包含两个步骤。 脚踏线也不能半个间隔开启：一个
+光线在屏幕上的距离上划分了两条腿的距离，因此步行
+的脚步是它的步长，它的腿被拉了 同样，就像
+行走一样，将其提示超过半个间隔开启，其另一条腿引脚； 一个只移动的提示（无视图阴影）对哪条腿的引线没有任何
+的影响。 那样读，一个行走是它的台阶的步行道长被切割了一步，
+计算了两个步骤：一个半周期循环，没有警告。 交叉点标记仅在见证人
+显示无腿的情况下循环显示该间隔包含两步：主体的一行，其顶线
+(`legs.strike_signals`) `top`，每帧一排）或其第一排（`legs.body_signals` `first_row`），
+在屏幕上和脚上的间隔上下两倍，同一行 两个地方。
+身体上升和下降一次，无论哪个腿，所以两个上升一个间隔是两步间隔。
+`local_cycle.bob_word(signals, interval)` 读取车身的顶线减去其流量
+(`off_flow(top, interval)`)，而不是原始线。 `local_cycle.off_flow(values, interval)` 返回 `values`
+（每帧） 减少它们的流量：每帧减去其间隔的平均值（移动平均 1
+间隔长，其两端 按帧的部分加权的帧 间隔覆盖），仅在
+范围内保持间隔适合的帧（第一个和最后一个 `ceil(interval/2 - 0.5)` 帧丢失），以及
+剩下的内容 减去它的最小二乘直线。 一个间隔的上升和下降一次或两次平均到
+一个时间间隔没有任何东西，并且保持完整。 取出比间隔慢的流量：整个
+它弯曲不超过一个立方（一个常数，一个直流，一个弧，一个立方），部分是缓慢的
+摇摆 间隔时间长。 其记录：`swing` 是在身体中值
+高度上剩余的线的范围； `rows` 是像素行的范围。 如果剪辑在一个间隔下方，因此没有留下任何内容：
+`says` NULL，`why` 表示其顶行较少其流未被读取。 `swing` 位于 `BOB_FLOOR`
+(`0.005`) 或 `rows` 在 `BOB_ROWS` (`2`) 下：`says` NULL， `why` 表示线的范围较小，它的流量是
+在身体高度或 2 行的 0.5 % 下，因此它不会上升和下降； `half` 和 `quarter` 不是
+读取。 以整个像素行读取顶行，因此向上或向下漂移的图片使行在
+上下行时上下行，并且在间隔内舍入，较少其自身的平均值，保持在 2 行以下。
+否则它会读取左行的相关半个区间（`half`）和一个区间的四分之一
+on (`quarter`)，两者都具有 `crossings.correlation_on` （每个在
+跨度上的两个整体滞后）。 它说`"cycles"`仅在`half`为`BOB_TWICE`（`0.28`）或更多而`quarter`为`-BOB_TWICE`时
+(`-0.28`) 或更少：该线是因为它是半个间隔并打开四分之一，这是一个
+上升和下降的间隔两次。 否则 NULL，`why` 给出两个值。
+间隔的上升和下降两次是因为它是半个间隔并打开四分之一； 一步的鲍勃（一次间隔）
+打开半个间隔； 任何剩余的流量（比间隔慢）都是在
+的一半和四分之一的时间间隔上，因此它无法通过四分之一测试。 整个画面的摇摆是
+大于鲍勃或更大，大约一到三个间隔，可以隐藏一个真正的鲍勃，然后
+交叉路口停留在带有警告的步数（两个间隔，命名）， 不是一个周期。 它接下来读取 `edge`，
+最低实行是帧的最后一行的帧数 (`legs.body_signals` `edge`)。 其中
+任意帧是：`says` null，`why`：“它的最低行是{n}帧的{n}中的帧的最后一行：
+脚可能会从框架上跑掉，而移动的画面不会被读出”。 最低的行是
+框架，而不是脚的。 `local_cycle.twice_an_interval(values, interval)`：`values`（每帧）
+其流量（`off_flow`），然后是平均次谐波的最小二乘拟合（COS） 和 sin
+4 pi k / `interval`）和谐波一次区间（2 PI k / `interval` 的 cos 和 sin），k
+从第一个开始剩下的帧数； 它以复数振幅
+（其 cos 系数 i 乘以其 sin 系数）返回两次间隔谐波，在值的单位中：一条线上升和下降
+a 行 两次间隔读取 a in in in 幅度。 在相同的帧上读取的行和
+间隔在移动时减去。 没有少于 `BEAT_FRAMES` (`8`) 帧的地方。 无：
+`says` null，`why`：“{name}的上升和下降两次，不对它的最低行和
+上体读取 8帧少了流量”。 `{name}` 在每个 `why` 是线路的名称，来自
 `local_cycle.TOP_LINES` = `{'top': 'its top line', 'first_row': 'its first solid row'}`, the `line`
 `bob_word(signals, interval, feet=False, line='top')` reads. `local_cycle.own_beat(signals, interval)`
-reads the line (`top` or `first_row`), the lowest solid row (`reach`) and the lowest opaque row (`sole`)
-with `twice_an_interval`. What is left of the line's rise and fall against the lowest row (`less_lowest`,
-the line's less the lowest solid row's or less the lowest opaque row's, whichever leaves less) gives the
-zoom that would make it: the median frame zoomed in by 1 + `less_lowest` / the body's median height
-(`legs.zoomed`). Each band's `zoom` is how far that moves the band's width, in pixels, measured on the
-body as it is drawn, not assumed of its outline: a band whose sides run straight down moves by the zoom's
-whole part, a band across a top that widens as it goes down (a pointed head, an ear's tip, a hat's point)
-by less, a band under a point by none. A band is seen where its `zoom` is `BAND_FLOOR` or more. Each
-band's `beat` is its width's rise and fall twice an interval (`twice_an_interval`), in pixels up and
-down. `reads`, for a band seen, is the band's `beat` over its `zoom` (its width's rise and fall twice an
-interval, in pixels up and down, over how far the zoom moves its width). It is read whatever its turn:
-a zoom moves a band's width in step with the line it lifts, but the band's own parts swinging across it
-(arms, a cape) move it too, in step with the line, against it, or a quarter of the beat off, and the
-zoom's part is not told from theirs. As much of the zoom as a band reads is taken out whatever its turn,
-so a band whose width moves against the line adds nothing to what is left. `less`, for a band seen, is
-what is left of the line's rise and fall twice an interval less as much of the zoom as the band reads:
-`less_lowest` times (1 - `reads`), and nothing where `reads` is 1 or more. It returns `beat`, `lowest`,
-`sole`, `less_lowest`, `bands` (`{rows, width, zoom, beat, reads, less}`, per band: its rows below the
-first solid row, its width in the median frame and `zoom`, in pixels, `beat` in pixels, `reads` and
-`less` null where the band is not seen), `less_bands` (the least `less`, null where no band is seen),
-`still_bands` (the number of bands seen whose `reads` is at most 1 - `BOB_SCALE`, 0.4: they hold still
-on the beat), `depth` and `whole`, the reading of the rows down the middle of the body, and `own`,
-`less_lowest` where `whole` is True or no band is seen, else the smaller of `less_lowest` and
-`less_bands`. None where a line is not read. `depth` is `local_cycle.body_depth(signals, interval)`,
-which reads the rows down the middle of the body (`legs.body_signals` `strips`) at the top of the rise
-against the bottom: the frames where the rise and fall twice an interval of the line over its lowest row
-(`over_feet`) stands a half or more of the way to the top, and those where it stands a half or more of
-the way to the bottom, each set's strips in a median. The strip at the bottom, as it stands and zoomed by
-`need`, is fit to the one at the top, each fit moved as it fits best, in steps of a twelfth of the most
-and at least half a row, at most `STRIP_SHIFT` (0.03) of the body's height either way and at least
-`STRIP_SHIFT_MIN` (3) rows. It returns `need` (the zoom those frames' rise would be, of the body's
-height), `risen` (in rows), `rigid` (how far the strip at the top lies from the one at the bottom as it
-stands), `zoom` (how far from that one zoomed by `need`), `ratio` (`zoom` of `rigid`), `moved` (how far
-the zoom moves the strip at the bottom from itself, the most `zoom` could tell) and `frames` (how many
-frames stand in each set). None where no strip is read, the rise and fall is none, a set holds under two
-frames or the frames at the top are not the taller. `whole` is True where `ratio` is `BOB_RIGID` (1.0)
-or more, False under it, and None where it is not read: no `depth`, or `moved` under `STRIP_FLOOR`.
-`STRIP_FLOOR` = `CUE_FLOOR` * `legs.TONE`, half the step the colours are drawn in, about 0.00196, as
-`CUE_FLOOR` reads a cue: under it the strip is as good as plain to that zoom, which of the two fits
-better is the rounding of its colours, and it is not read. A body rising whole carries those rows as
-they are; a zoom as far as the rise draws them longer. They read the body's own where that zoom fits
-them no better than they fit as they stand. Arms swinging across the bands hardly touch them. The floor
-is the larger of `BOB_ROWS` and `BOB_FLOOR` of the body's median height. Where `less_lowest` is under
-the larger of `BOB_OWN` (`0.3`) times `beat` and the floor: `says` null, `why`: "its lowest row rises
-and falls with it: less the lowest row's, {name}'s rise and fall twice an interval is {x} rows of {beat}
-({percent}; at least 30% and {floor} rows): the picture moves with the body, and the body's own is not
-told from it". Then where `beat` is under `BOB_OWN` (0.3) times `less_lowest`: `says` null, `why`: "its
-lowest row does the rising and falling: {name} does so twice an interval {beat} rows on the screen,
-{percent} of the {less_lowest} left against its lowest row (at least 30%), and the body's own is not
-told from it": read every four frames, a line on a beat of twelve leaves nothing of it twice an interval
-of 24, and still correlates there, and what is left against the lowest row is then all the lowest row's.
-Where no band is seen (`less_bands` null): `says` null, `why`: "no band of its upper body would show the
-picture zooming: zoomed in as far as {name} rises and falls twice an interval against its lowest row
-({less_lowest} rows of {height}), no band's width moves 1 px (at most {largest zoom}): the picture
-zooming with the body is not told from the body's own". Then where `whole` is False: `says` null, `why`:
-"the rows down the middle of its body fit a zoom as well as they fit standing: at the top of its rise
-they lie {zoom} off those at the bottom zoomed {need}, the rise of {risen} rows, and {rigid} off them as
-they stand ({ratio} of it, at least 1): the picture may zoom with the body, and the body's own is not
-told from it". Then, only where `whole` is None, where `less_bands` is under the largest of `BOB_OWN`
-(0.3) times `beat`, the floor, and `BOB_SCALE` (0.6) times `less_lowest`: `says` null, `why`: "its upper
-body's width changes with it: less as much of the zoom as its band {a}% to {b}% of its height below its
-top reads, {name}'s rise and fall twice an interval is {x} rows of {beat} ({percent}), {ratio} of the
-{less_lowest} left against the lowest row (at least 30%, {floor} rows and 0.6), and the rows down the
-middle of its body do not tell (a zoom as far as that moves them {moved}, under {STRIP_FLOOR}, or: they
-are not read): the picture may zoom with the body, and the body's own is not told from it". Where
-`whole` is True the bands are recorded and left out. Where `beat` is under `BEAT_STILL` (`1e-9` rows),
-as for a body whose top line holds still on the screen while only its lowest row rises and falls (a body
-that does not rise and fall whose foot drawn nearer is drawn lower each step), `{percent}` now reads
-"{name} holding still" (`local_cycle._share`). The test is against `BEAT_STILL` rather than zero because
-a top line that does not rise and fall fits to round-off, which is 0 under one machine's numpy and a tiny
-nonzero value under another's. What the witness says is unchanged; before, `video-loop` stopped there on
-a division by zero. Since every band's `less` is `less_lowest` times (1 - `reads`), this hold catches
-every band seen that moves on the beat (its `reads` over 0.4) where the rows down the middle of the body
-do not tell: there the body's own is witnessed only where every band seen holds still on the beat and
-what is left is still at least 30% of `beat` and over the floor. Otherwise `says` `"cycles"`. A body
-rising and falling on its legs leaves its planted foot, the lowest solid row, on the ground, carries its
-upper body's bands whole, leaving their widths, and carries the rows down the middle of its body as they
-are. The picture moved up and down carries the lowest row with the line by the same rows, so nothing is
-left of the line's rise against it. The picture zoomed in and out widens each band as it lifts the line,
-as far as the band's outline lets it, and draws the rows down the middle of the body longer. Where no
-band would show the zoom, nothing tells the picture zooming from the body's own, and nothing is
-witnessed. Where a band that would moves on the beat (arms swinging across it, a cape, or the picture
-zooming), the rows down the middle of the body tell the two apart where they are read: a zoom as far as
-the rise fits a body rising whole no better than it fits as it stands, and fits a picture zoomed with the
-body better. Where they are not read, nothing tells the picture zooming from the body's own, and nothing
-is witnessed. One band holding still says only that no zoom shows in that band: a head drawn narrower as
-the picture zooms in holds still so. A body rising and falling so little that no band would move a pixel
-is not told from a zoom either. Two cases this does not tell apart: (a) a picture zoomed on the beat
-with every band seen drawn against the zoom, so that each band holds still, and the rows down its middle
-as good as plain to the zoom (a zoom as far as the rise moves them under `STRIP_FLOOR`): its band widths
-are those of an upper body rising whole on its legs with no zoom (measured on one such drawing, every
-band within 0.78 px of such a body), and it is read as the body's own; (b) a body that rises and falls
-twice a step on its own legs: the witness rests on a body rising and falling once a step, and such a
-body reads as two steps an interval of one. A walk whose arms swing past its sides on the beat is
-witnessed where the rows down its middle read a body rising whole, and is not witnessed where a band
-seen moves on the beat (its `reads` over 0.4) and those rows do not tell; a body one flat colour down
-its middle has no strip to read, and the bands decide. Where a walk is not witnessed, its crossings stay
-on steps, or its cut is held, and either way it is named, never handed out as a cycle unnamed.
-`legs.body_signals(frames)`: `bands` (per frame, each band's mean width in alpha, in pixels, read on the same
-rows in every frame, those of the clip's median body height), `band_rows`, `median_frame` (the alpha of the
-frame whose body height is nearest the clip's median), `edge`, 1 where the lowest solid row is the frame's
-last row, else 0, and `sole`, the lowest row with a fully opaque pixel (alpha `legs.OPAQUE` = 255), or the
-lowest solid row where a frame has none, because a shadow drawn translucent under the feet is solid to the
-legs' reading (alpha 128 or more) and, drawn fixed on the screen, stays while the picture moves, so a
-picture shaken twice an interval would otherwise be read as the body's own rise against it; the feet are
-drawn opaque and move with the picture. It also returns `first_row` (per frame, the first solid row) and
-`strips` (per frame, the rows down the middle of the body: `legs.DEEP` = 0.7 of its median height from the
-first solid row, `legs.STRIP` = 0.12 of that height either side of the mean column of the solid pixels among
-them, each row's mean premultiplied colour and mean cover, shape frames by rows by 4, values 0..1). Neither
-is recorded in any report. `signals` are the frames' `legs.strike_signals` merged with
-`legs.body_signals`; the body's median height is the median of `signals["height"]`. Only the step count's
-witness reads them: `loop.read_steps` merges them into the signals it passes to `local_cycle.read_cycles`.
-`legs.strike_signals` is unchanged, so the loop report's `gait.silhouette.signals` is unchanged. The
-view's foot cue can only refuse cycles (`local_cycle.cue_word(cue, interval, step=None)`):
-`legs.shade_cue` from the side or a diagonal, `legs.depth_cue` from the front or back, per frame. A cue
-whose range over the clip is under `CUE_FLOOR` (0.5) of the step it is drawn in (`legs.TONE` of luma, or
-one pixel row of the body's median height) does not move: it says `"alike"`, its correlation is not read
-(`one` absent), and `why` gives its range and the step. Otherwise its correlation one interval on (`one`)
-is read with `crossings.correlation_on` (trend removed): the cue says `"steps"` where it turns over one
-interval on (correlation at `CUE_SWAPPED`, `-0.2`, or under: the other leg leads there, so the interval
-is a step); and null otherwise (`why`: it does not turn over one interval on). It no longer reads its
-correlation half an interval on and never says `"cycles"`. With no view given, no cue is read at all: the
-shade of the feet's two halves is no longer read. Where the picture passes, the view's cue is checked
-first: where it says `"steps"`, `cycles` is false, the count stands (two steps), `why` says the view's
-foot cue turns over there: the other leg leads, a step, and no warning is given. Else where the bob says
-`"cycles"`, `cycles` is true, and `why` says the line that stood (its top line or its first solid row) less
-its flow rises and falls twice an interval on the screen and over its feet (its `half`, at least
-`BOB_TWICE`; its `quarter`, at most `-BOB_TWICE`, on the screen), the body's own ({own} rows of {beat} left
-against its lowest row and upper body, {share}; at least 30%): two steps an interval, the feet meet once a
-cycle. Else `cycles` is false and `unwitnessed` is true: the crossings stay on steps, as from the side;
-`why` says nothing that reads no leg witnesses two steps an interval (the bob's
-own `why` in parentheses, or "no top line read"): a step on draws as a cycle on, as from the side, and
-the crossings mark steps; and the loop's warnings (`jolt.warnings`, from `local_cycle.step_verdict`) gain
-this line (`s/L` being the cut): "the clip one interval on is the same picture, as a walk whose feet meet
-once a cycle draws it, but nothing that reads no leg witnesses it (<the bob's why>): its crossings are
-counted as steps, as from the side", where its feet do meet once a cycle, each step counted in the cut
-`s/L` is a cycle (`cycle-unwitnessed`). Where the picture fails, `cycles` is false and `why` says the
-crossings mark steps, and neither `cue` nor `bob` is recorded. Where they mark cycles the reading holds
-two steps an interval (`Reading.mark_cycles`: `per` 2, `step` half the interval, `step_range` halved): a
-cut one interval long is two steps (one cycle) and is taken as such (`steps: {count: 2, by: crossings}`
-written). Recorded in `cycle.step_count.cycles`:
+读取行（`top` 或 `first_row`）、最低实行（`reach`）和最低不透明行 (`sole`)
+与 `twice_an_interval`。 线路的上升和下降对最低行的剩余部分（`less_lowest`，
+线的最小实线行或更少是最低的不透明行，以较少的叶子为准）
+变焦：中值帧放大 1 + `less_lowest` / 主体中值
+(`legs.zoomed`)。 每个频段的 `zoom` 是指在
+主体上测量带宽的宽度（以像素为单位）移动的距离，而不是假设其轮廓： 带侧向下直线向下移动的带
+整个部分，一条带在顶部的带子，随着它向下而变宽（一个尖头，耳尖，帽子点）
+少，一个带下没有一个点。 在其 `zoom` 为 `BAND_FLOOR` 或更多的位置可以看到一个频段。 每个
+频段的 `beat` 是其宽度的上升和下降的间隔 (`twice_an_interval`)，以像素为像素向上和
+向下。 `reads`，对于带的频段，是乐队的 `beat` 超过其 `zoom`（它的宽度的上升和下降与
+间隔的两倍，以像素为单位和 向下，缩放移动其宽度的距离。 无论轮到它，它都被读取：
+A 变焦与其提升的线同步移动带宽，但带子自己的部件在其上摆动
+（手臂，斗篷）也移动它，与线相抵， 或四分之一的节拍，
+Zoom 的部分没有从他们的角度讲述。 无论其轮到什么样的变焦都被取出，
+的宽度与线相移动的带不会为剩下的内容增加任何内容。 `less`，对于带的带，是
+线路的上升和下降的间隔是频段的两倍，缩放的间隔少于频带的数量：
+`less_lowest` 次数 (1 - `reads`)，`reads` 为 1 或更多。 返回`beat`、`lowest`、
+`sole`、`less_lowest`、`bands` （`{rows, width, zoom, beat, reads, less}`，每个频段：其行在
+第一行，其宽度为中值帧和 `zoom`，像素中的 `beat`，`reads` 和
+`less` null 没有看到带的地方），`less_bands`（最少的`less`，null，没有看到带），
+`still_bands`（`reads`最多为1 - `BOB_SCALE`，0.4：它们仍然保持
+节拍），`depth`和`whole`，身体中间的行的读数，以及`own`，
+`less_lowest` `whole` 为真或未见波段，否则 `less_lowest` 和
+`less_bands` 中较小。 没有一行没有读取的地方。 `depth` 是 `local_cycle.body_depth(signals, interval)`,
+读取主体中间的行 (`legs.body_signals` `strips`) 上升
+对底的上升和下降两倍的线段
+(`over_feet`) 的帧数的两倍或更多的距离 它位于通往底部的
+的一半或更多处，每组的条带在一个中间。 底部的条带，由
+`need` 放大，适合顶部的一根，每个配合都以最适合的方式移动，以 12 分之一的步长
+和至少半排，最多 `STRIP_SHIFT` (0.03) 的身体高度和至少
+`STRIP_SHIFT_MIN` (3) 行。 它返回 `need`（这些帧的上升将是身体的
+高度）、`risen`（以行为单位）、`rigid`（条带在多远） 顶部位于
+立场）， `zoom` （离那一缩放了多远 `need`), `ratio` (`zoom` 的 `rigid`), `moved` （多远
+变焦将条带在底部移动到多远，`zoom`可以移动到多远 tell) 和 `frames`（每组有多少个
+帧）。 没有任何条带被读取，上升和下降是无，两个
+框架下方的集合或顶部的框架不是更高。 `whole` 为 true，其中 `ratio` 为 `BOB_RIGID` (1.0)
+或者更多，在它下为假，没有它被读到： 否 `depth`，或 `moved` 下 `STRIP_FLOOR`.
+`STRIP_FLOOR` = `CUE_FLOOR` * `legs.TONE`，绘制颜色的一半步骤，约 0.00196，因为
+`CUE_FLOOR` 读出一个提示：它在它的下方与那个缩放一样好，这两个中哪一个更适合
+它的颜色四舍五入，它没有被阅读。 一个上升的身体整体携带这些行作为
+他们是； 放大到上升的时间会更长。 他们阅读了车身自己的位置，其中该变焦适合
+他们站立时的效果并不好。 手臂在带子上摆动，几乎没有碰到它们。 楼层
+是 `BOB_ROWS` 和 `BOB_FLOOR` 中较大的人体中位数。 `less_lowest` 处于
+的地方 `BOB_OWN` (`0.3`) 乘以 `beat` 和底板： `says` NULL，`why`：“它的最低行上升
+并随之下降：最小行的上升和下降两次，间隔为 {x} 行 {beat}
+({percent}; 至少 30% 和 {floor} 行)：图片随身体移动，身体本身不是
+告诉它的。” 那么`beat`在`BOB_OWN`（0.3）乘以`less_lowest`的位置：`says` NULL，`why`： “它的
+上升和下降的最低行：{name}在屏幕上执行两次间隔{beat}行，
+{百分比}less_lowest} 左对着它的最低行（至少 30%），而身体自己的不是
+的”：每四帧读取一次，一行在十二次的节拍中没有留下两次，间隔
+为24，并且仍然相关 在那里，剩下的是所有最低行的。
+没有看到频段的地方（`less_bands` null）：`says` null，`why`：“没有它的上身的带会显示
+图片缩放：放大到 {name} 到其最低行
+的间隔两次（{less_lowest} 行 {HEIGHT}），没有带宽移动 1 像素（最多 {最大缩放}：
+与身体的缩放不是从身体自己的角度讲述的。” 然后`whole`是假的：`says` null，`why`：
+“它的身体中间的行适合放大和它们适合站立：在顶部 在它的上升
+中，它们位于 {zoom} 的底部缩放 {need}，{risen} 行的上升，以及 {rigid} 将它们作为
+站立（{ratio}） 至少1）：图片可能随身体缩放，身体自己不是
+告诉它”。然后，只有在 `whole` 为无的地方，`less_bands` 是 `BOB_OWN`
+的最大值 (0.3) 次 `beat`、底板和 `BOB_SCALE` (0.6) 乘 `less_lowest` 次数： `says` NULL，`why`：“它的上部
+主体的宽度随它而变化：缩放的幅度不如其波段 {a}% 到其低于其高度的 {b}%
+top reads，{name}的上升和下降两次是 {x} 行 {beat} ({percent}), {ratio} 的
+{less_lowest} 左对着最低行（至少 30%，{floor}行和 0.6），
+身体中部的行不分辨（与移动它们 {MOVED} 的缩放程度 {STRIP_FLOOR}，或：他们
+不读）：图片可能会随着身体的缩放，身体自己也没有被告知。”在哪里
+`whole` 为真，记录并省略了 `beat` 在 `BEAT_STILL`（`1e-9` 行）下，
+与顶线保持在屏幕上的主体保持一致 只有它的最低行上升和下降（一个身体
+没有上升和下降，每步拉得更近，`{percent}` 现在读取
+“{NAME} 保持静止” （`local_cycle._share`）。 测试是针对 `BEAT_STILL` 而不是零，因为
+不上升和下降的顶线适合舍入，它在一台机器的 numpy 下为 0，在另一台机器的
+非零值下是 0。 证人所说的不变； 之前，`video-loop` 在
+A 分区上停在那里。 由于每个乐队的 `less` 是 `less_lowest` 次（1 - `reads`），因此这种保持捕获
+每一个看到的在节拍上移动的乐队（其 `reads` over 0.4) 身体中间的行
+不说：只有在每个乐队看到的节拍中仍然保持着的情况下，身体自己才被看到
+剩下的仍然是 `beat` 的至少 30% 和超过地板。 否则 `says` `"cycles"`。 身体
+在它的腿上起起落落，它的足部，最低的实行，在地上，将其
+上身的带整个带，留下它们的宽度，并在它们的身体中间携带行
+是。 图片上下移动的行与同一行中的最低行行，因此该行的左侧上升没有
+。 放大和缩小的图片在提升线时加宽了每个波段，
+到带轮廓允许的范围内，并将行沿身体的中间拉到更长的位置。 没有
+带会显示变焦，没有任何东西告诉人体自己的缩放，没有任何东西是
+目睹的。 在节拍上移动的带子（手臂在它上摆动，斗篷或图片
+缩放），身体中间的行告诉两人分开的位置：放大到
+上升适合整个上升的身体，比它所适合的要好，并且更适合与
+主体缩放的图像。 在它们没有被读取的地方，没有任何东西可以从身体自己的缩放中看到图像，也没有目睹任何
+。 一个带保持仍然只说该带中没有变焦显示：在
+中绘制的头部更窄，图像放大仍然如此。 一个身体的上升和下降如此之少，以至于没有任何频段会移动像素
+也不会从变焦中告知。 这两种情况不分开来： (a) 一张图片放大了节拍
+，每个频段都与变焦拉在一起，因此每个波段都保持不动，并且行沿其中间
+与普通变焦一样好（变焦） 至于上升在`STRIP_FLOOR`下移动它们：它的带宽
+是在没有变焦的情况下整个腿部上升的上半身（在一张这样的图纸上测量，每个
+在0.78 PX中的这样一个身体的带内），它被解读为身体自己的； (b) 上升和下降的身体
+两次踩自己的腿：见证人躺在身体上，每步起起落落一次，这样一个
+Body 读作两步，间隔为 1。 一个步行，它的手臂在节拍上摆动着
+目睹了中间行的行列，一个身体上升了整个上升的身体，而不是在一个乐队的地方见证
+看到在节拍上移动（它的 `reads` 在 0.4 上）并且这些行不知道； 一身平坦颜色的身体
+它的中间没有可读的条带，乐队决定。 在没有步行的地方，它的过境点会停留
+在台阶上，或者它的切割被保留，无论哪种方式，它都没有被作为一个未命名的循环分发。
+`legs.body_signals(frames)`：`bands`（每帧，每个波段的平均宽度，以像素为单位，以像素为单位，在同一
+行中读取的行数， 剪辑的中位身高），`band_rows`，`median_frame`（体高最接近夹子中值的
+框架的alpha），`edge`，1 其中最低的实行是帧的
+最后一行，否则为0，`sole`，具有完全不透明像素的最低行（alpha `legs.OPAQUE` = 255），或
+最低实线行，框架没有，因为在脚下绘制的半透明阴影对
+腿的读数（alpha 128 或更多）进行实心，绘制在屏幕上，停留在图片中 移动，因此每隔两次摇动一次的
+图片将被解读为身体自身的上升对抗它； 脚是
+绘制的不透明并随图片移动。 它还返回 `first_row`（每帧，第一行）和
+`strips`（每帧，身体中间的行数：`legs.DEEP` = 0.7 的中值高度从
+第一个实线行，`legs.STRIP` = 0.12 的该高度的实体像素的平均列的两侧
+他们，每行的平均预乘颜色和平均覆盖，按行的形状逐行 4，值 0..1)。 也没有
+记录在任何报告中。 `signals` 是框架' `legs.strike_signals` 与 合并
+`legs.body_signals`; 人体的中值高度是中值 `signals["height"]`。 只有步数
+见证读取它们：`loop.read_steps` 将它们合并为它传递给 `local_cycle.read_cycles` 的信号。
+`legs.strike_signals` 不变，因此循环报表的 `gait.silhouette.signals` 不变。
+的脚提示只能拒绝循环（`local_cycle.cue_word(cue, interval, step=None)`）：
+`legs.shade_cue` 从侧面或对角线， `legs.depth_cue` 从正面或背面，每帧。 一个线索
+，其范围在剪辑的范围在 `CUE_FLOOR` (0.5) 中绘制的步骤 (`legs.TONE` of luma, 或
+人体中值的一行像素行不动：它说`"alike"`，它的相关性不读取
+（`one`缺失），并且 `why` 给出了它的范围和步骤。 否则，它的相关性一区间（`one`）
+用 `crossings.correlation_on` 读取（移除趋势）：提示表示 `"steps"`
+interval on（相关在`CUE_SWAPPED`，`-0.2`，或下：另一条边导线，所以区间
+是一个步骤）； 否则为 null （`why`：它不会打开 1 个间隔）。 它不再读取其
+相关半个间隔开启，从不说`"cycles"`。 在没有视图的情况下，根本没有读取任何提示：不再读取脚两半的
+阴影。 在图片经过的地方，视图的提示首先被检查
+：哪里说 `"steps"`，`cycles` 是假的，计数是（两个步骤）， `why` 表示 View 的
+脚线在那边翻转：另一条腿引出一步，没有发出任何警告。 在其他地方，Bob 说
+`"cycles"`，`cycles` 为 true，`why` 表示所在的线（其顶线或第一行实行）较少
+其流量在屏幕和脚上的间隔上升和下降两次（其 `half`，至少
+`BOB_TWICE`； `quarter`，最多在屏幕上`-BOB_TWICE`），身体自己（{own}行{beat}行离开
+，对着它的最低行和上身{share}；至少 30%)：每隔两步，双脚相遇一次
+循环。 否则 `cycles` 为假，`unwitnessed` 为真：十字路口停留在台阶上，从侧面看；
+`why` 没有任何读出腿的时间间隔的两步（鲍勃的
+拥有 `why` 在括号中，或“无顶行读数”）：一个步骤绘制为一个循环，就像从侧面一样，和
+过境点标志着台阶； 和环路的警告（`jolt.warnings`，来自 `local_cycle.step_verdict`）的增益
+这条线（`s/L` 是剪辑）：
+一旦一个循环绘制它，但没有任何内容可以看到它（<the bob's why>）：它的交叉点是
+算作步长，如从侧面”
+`s/L` 是一个循环（`cycle-unwitnessed`）。 在图片失败的地方，`cycles` 是假的，`why` 说
+交叉标记步长，`cue` 和 `bob` 都没有记录。 它们标记循环的位置
+两步间隔（`Reading.mark_cycles`：`per` 2，`step` 一半间隔，`step_range` 减半）：
+切割一区间长为两步（一周期），并采取这样的方式（`steps: {count: 2, by: crossings}`）
+书面）。 在 `cycle.step_count.cycles` 中记录：
 `{asked, interval, overlap, half, one, two, slack, cue, bob, cycles, unwitnessed, why}`;
-`cue: {range, floor, swapped, one, says, why}` (only with a view; `one` absent where `says` is `"alike"`;
-`says` is `"steps"`, `"alike"` or null); `bob: {swing, rows, floor, twice, half, quarter, edge, body, says,
-top_line, feet, why}` (`half`, `quarter`, `edge` (frames whose lowest row is their last) and `body` are absent
-under the floors; `body` is also absent where under 8 frames are left; `body` is `{beat, lowest, sole,
-less_lowest, less_bands, still_bands, own, bands: {rows, width, zoom, beat, reads, less}, depth, share, scale,
-least, scale_least, band_floor}`: `share` = `own` / `beat`, `scale` = `less_bands` / `less_lowest` (`share`
-and `scale` read 0.0 where the value they are divided by is under `BEAT_STILL`, null where no band is seen),
-`depth` null or `{need, risen, rigid, zoom, moved, ratio, frames}` (`local_cycle.body_depth`'s; `need`,
-`rigid`, `zoom` and `moved` rounded to 5 places, `risen` to 2, `ratio` to 3: a measure, recorded as the other
-measures are), `least` = `BOB_OWN`, `scale_least` = `BOB_SCALE`, `band_floor` = `BAND_FLOOR`; the other
-values rounded to 0.01; `top_line`, the line that said so, only where it says `"cycles"`; `feet`, the same
-record read over its feet (with `over`, the row it was read over, `reach` or `sole`), its `says` and
-`top_line` the same as the screen's; `why` absent where it says `"cycles"`; `says` is
-`"cycles"` or null; no key tells a right hold from a false one); `unwitnessed` true only where nothing
-witnessed; absent where not asked. `cue` and
-`bob` are recorded only where the picture passes. The same reading is used for the search's cut
-(`--anchor motion-auto`), a fixed cut
-(`--cycle fixed`, `fixed_count`), and the loop as it plays round (`ring_steps`, told the clip's `cycles`
-since a loop alone is too short to read two intervals on). `video-set` passes each item's view. On the
-synthetic walkers of `tests/video/test_walk_steps.py` (bodies rising and falling 3 px either way once a
-step on legs whose soles stay on the ground unless held still or drawn carried whole; the walkers that
-are cut one cycle swing their arms within the body's sides: each arm 8 px either way of the body's middle
-(`ARMS_IN` in the tests), the body's sides 28 px apart, so every band of the upper body a zoom would move
-holds still on the beat; the other walkers of the passage swing them 16 px either way, past the body's
-sides), a walker seen from behind whose far foot hides behind the near one (feet together over half the
-interval) has a cycle of 20 frames drawn on twos, 24 on threes, and 17.5 and 18.5 frames on ones: its top
-line rises and falls twice an interval; cut one cycle (within a frame of it), `cycles` true, `steps` 2;
-with no view no cue is read. The same walker with its far leg drawn as the near one (legs alike), with no
-view and with `--view back_diagonal`, is still cut one cycle (the view's cue says `"alike"`, which no
-longer refuses, and the bob witnesses). A front-diagonal walker whose near foot steps out toward the
-camera and passes the far one apart (feet together under half the interval), cycle 16 and 18 frames: with
-`--view front_diagonal` cut one cycle (16, 18 frames); its foot cue moves over the floor and does not
-turn over one interval on (`says` null), and its top line rises and falls twice an interval; without a
-view it is not asked and is cut as before (32, 36 frames: two cycles). The walker seen from behind (17.5
-on ones; no view and `--view back_diagonal`) and the front-diagonal walker (16, `--view front_diagonal`)
-with their bodies held still have their top line not rising and falling (the line left (less its flow)
-ranges under `BOB_FLOOR` of the body's height and under `BOB_ROWS` rows): two intervals (two cycles),
-`cycles` false, `unwitnessed` true, and the warning naming the cut. The walker seen from behind whose far
-foot hides (17.5 on ones, no view) and the front-diagonal walker whose near foot steps out (16,
-`--view front_diagonal`), rising and falling 3 px on their legs once a step, their arms swinging 16 px
-either way of the body's middle, past its sides (the upper body widens and narrows twice an interval across
-the bands the arms swing over), are cut one cycle: the bob says `"cycles"`, its `body.scale` is under
-`0.6`, its largest band `reads` is over `0.4`, and its `body.depth.ratio` is at least `BOB_RIGID` and its
-`body.depth.moved` at least `STRIP_FLOOR`. The walkers the tests witness, or whose cut the cut's witness
-reads one step, drawn instead with their arms swinging 16 px either way of the body's middle, past its
-sides (nineteen forms, `PAST_ITS_SIDES`), read as the walkers with their arms within their sides do: none
-is a silent half cycle. A walk whose feet meet once a cycle (the walker whose far foot hides, 18.5 frames on
-ones, 20 on twos and 24 on threes; the same with its legs drawn alike, 17.5 and 20, with no view and with
-`--view back_diagonal`; the front-diagonal walker whose near foot steps out, 18, `--view front_diagonal`;
-the walker whose far foot hides, legs alike, carried along the arc and the cubic; the same walker turned 15
-degrees about its feet over the clip) is cut one cycle. The wide walker with its far leg four tones off
-(`--view side` and `--view front_diagonal`) stands at 46 frames, witnessed, nothing named. Held as chosen,
-named (`cut_witness.held`, the warning): 23 frames on the word `one step` for the sliding foot, 30 frames
-on the word `one step` for the limp, 23 with no word for the walker held still over a shadow on a picture
-shaken twice a step, and a cycle with no word for the walks on a picture swaying once a cycle or slower. A
-side walker whose two steps are one silhouette (46-frame cycle, near and far a tone or four apart), passes
-brief, is not asked with no view or with `--view side`, and is cut two steps (46 frames) as before,
-witnessed, nothing named. The same 46-frame walker filmed as a front diagonal, its far leg four tones off
-the near one, is asked with `--view front_diagonal`: the picture passes, but the foot cue turns over one
-interval on (`says: "steps"`): two steps, 46 frames, witnessed, nothing named. The
-same 46-frame walker with its legs drawn alike (arms still four tones apart), asked with `--view` set to
-`front`, `front_diagonal`, `back` and `back_diagonal`: the picture passes, the cue says `"alike"`, and
-its top line rises and falls once an interval (a step), so its `half` correlation is negative: nothing
-witnesses, two steps, 46 frames, `unwitnessed`, and the warning. The same with its legs drawn alike and
-each leg twice as wide (10 px either side of its line instead of 5), so the feet are seen together over
-half the interval at each pass and a pass could hide: asked with no view and with `--view` set to `side`,
-`front_diagonal` and `back`: two steps, 46 frames, `unwitnessed`, warning; with a view the cue says
-`"alike"`, with no view no cue is read. The wide alike walker lit by a light fixed on the screen, lighter
-to the right (up to 12 tones across the feet), asked with no view and with `--view` set to `side`,
-`front_diagonal` and `back_diagonal`: the shade of the feet moves with how far apart they are drawn and
-turns over half an interval on; nothing witnesses: two steps, 46 frames, warning. The alike walker (legs
-5 px) with the leg swinging forward lifted 6 px at its pass and a light fixed on the screen varying top
-to bottom (12 tones), asked with `--view` set to `front`, `front_diagonal`, `back` and `back_diagonal`:
-the cue moves with the swing whichever leg swings and turns over half an interval on; nothing witnesses:
-46 frames, warning. The wide walker with its far leg four tones off the near one (a pass can hide): with
-`--view side` or `front_diagonal` the cue turns over one interval on (`"steps"`): two steps, 46 frames,
-no warning; with no view no cue is read and nothing witnesses: 46 frames, `unwitnessed`, warning. The
-wide legs-alike side walker (46-frame cycle, crossings every 23 frames, a pass can hide), carried up and
-down with the whole picture along a smooth arc 24 px deep, and, with its body held still, along the same
-arc, along a sway 12 px either way, four intervals long (92 frames), and down a ramp 24 px over the clip,
-a row every three frames: each is cut two steps, 46 frames, with `unwitnessed` and the warning. For the
-bobbing walker its `half` is `-0.28` or less (less its flow its line rises and falls once an interval);
-for the still one its `rows` is under `BOB_ROWS`. Before this change every one of the four was cut one
-step, counted two, and no warning said so. The walker seen from behind whose far foot hides behind the
-near one (cycle 17.5 frames on ones, legs drawn alike), carried along the arc and the cubic: cut one
-cycle; the bob says `"cycles"` with its `quarter` at `-0.28` or less. The walker seen from behind whose
-far foot hides behind the near one (a cycle of 20 frames drawn on twos, 24 on threes, and 17.5 and 18.5
-frames on ones) also has `body.share` at least `0.3`, `body.scale` at least `0.6`, `edge` 0, every band
-seen holds still on the beat (`body.still_bands` equals the number of bands seen), and its `why` names
-the body's own. The walker seen from behind whose far foot hides (cycle 17.5 frames on ones, no view) and
-the front-diagonal walker whose near foot steps out (cycle 16, `--view front_diagonal`), their bodies
-rising and falling twice an interval carried whole, feet and all: cut two intervals, `unwitnessed`, the
-warning; the bob's `half` is `0.28` or more and its `quarter` `-0.28` or less (the top line alone rises
-and falls twice an interval), its `body.share` is under `0.3`, and its `why` says its lowest row rises
-and falls with it. The wide legs-alike side walker (46-frame cycle, its crossings its steps every 23
-frames, a pass can hide), held still or rising and falling on its legs once a step, on a picture shaken
-up and down 3 px twice an interval (dy = round(3 sin(4 pi k / 23))): two steps, 46 frames, `unwitnessed`,
-the warning; held still, its bob's `half` is `0.28` or more and `quarter` `-0.28` or less, and its `why`
-says its lowest row rises and falls with it. The walker seen from behind (17.5, rising and falling twice
-an interval on its legs), its frames cut at the soles' row so the lowest row is each frame's last: two
-intervals, `unwitnessed`, the warning, `edge` over 0 and a `why` naming the frame's last row. Read off
-drawn frames with `legs.strike_signals` and `legs.body_signals`, five walkers that do not rise and fall
-twice an interval on their legs (the wide legs-alike side walker, interval 23, held still, carried whole
-bobbing once a step, or rising and falling on its legs once a step; the walker seen from behind, legs
-alike, interval 17.5, held still or carried whole rising and falling twice an interval), each moved up
-and down with the whole picture 3, 6 or 12 px either way every d/4, d/2, d or 2d frames (d its interval)
-at four phases: none is witnessed. Three of them (the side walker held still and on its legs, the walker
-from behind held still) zoomed in and out 0.5, 1, 2 or 4 % either way every d/4, d/2 or d frames about
-the feet, the middle or the head, at two phases: none is witnessed. The walker with its head drawn flat,
-round, pointed or with ears (held still or rising and falling on its legs once a step), zoomed in and out
-4 % either way with the picture about its feet, middle or head every quarter, half or whole cycle (11.5,
-23 or 46 frames): none is witnessed two steps an interval of a step (23 frames), nor a cut of a step said
-to be a cycle or two, nor a cut of two cycles (92) said to be one. The wide walker held still on its
-legs, zoomed in and out 4 % either way with the picture about its feet twice a step (every 11.5 frames),
-its head drawn narrower as the picture zooms in (so the bands across its head hold still on the screen)
-and the body under it swinging on the beat: either its torso, whose half width swings 4 px either way a
-quarter of the beat off the zoom, in step with it, or against it; or a crown 13 rows deep drawn narrower
-as the picture zooms in, over a cape widening and narrowing 4 px either way a quarter of the beat before
-the zoom. Through the loop nothing witnesses it (`unwitnessed`, the warning), and it is never cut 23
-frames (half a cycle) as two steps unnamed; read off its frames at an interval of 23 frames, its top line
-rises and falls twice an interval (`half` `0.28` or more, `quarter` `-0.28` or less), at least one band
-holds still on the beat, and nothing is witnessed, the `why` naming the upper body's width. Read off
-drawn frames (128 frames) at an interval of 16 frames: a column 20 px wide on feet planted at row 140,
-its top rising and falling 3 rows either way twice an interval, its crown (11 rows) and the column under
-its shoulders holding still, its shoulders (the 41 rows under the crown) widening and narrowing 2 px
-either way a quarter of the beat on: five bands are seen, one holds still on the beat and four move on
-it; nothing is witnessed, the `why` naming the upper body's width. The side walker rising and falling on
-its legs once a step (its crossings its steps), running: both soles lifted up to 1, 2, 3 or 6 px off the
-ground while the body is high; still or on a picture moved 6 px either way every d/2 (two phases) or
-every d frames: never witnessed. The side walker drawn as a view from behind or a diagonal draws feet,
-each sole up to 6, 12 or 24 px lower the further back its foot is, the foot moving forward lifted 8 px
-(the lowest row is the planted foot, sliding down the screen through its step); still, or on a picture
-moved 3, 6 (four phases) or 12 px either way every d/2 frames, or 6 px every d: never witnessed.
+`cue: {range, floor, swapped, one, says, why}` （仅有视图；`one` 不存在，其中 `says` 为 `"alike"`；
+`says` 为 `"steps"`、`"alike"` 或 NULL）； `Bob：{摇摆，行，地板，两次，半，四分之一，边缘，身体，说，
+top_line，脚，为什么}` (`half`, `quarter`, `edge` (frames whose lowest row is their last) and `body`
+在地板下； 在剩余 8 帧以下的情况下，`body` 也没有； `body` 为 `{beat, 最低, 鞋底,
+less_lowest, less_bands, still_bands, 自己, 频段: {行, 宽度, 缩放, 节拍, 读取, 读数, 少}, 深度, 共享, 缩放,
+最少， scale_least, band_floor}`: `分享` = `拥有` / `击败`, `规模` = `less_bands` / `less_lowest` (`分享`
+和 `scale` 读取 0.0，其中它们被分割的值在 `BEAT_STILL` 下，NULL 没有看到带），
+`depth` NULL或`{need, risen, rigid, zoom, moved, ratio, frames}`（`local_cycle.body_depth`；`need`，
+`rigid`、`zoom` 和`moved` 四舍五入，`risen` 至 2，`ratio` 至 3：A 措施，记录 作为另一个
+测量值为），`least` = `BOB_OWN`，`scale_least` = `BOB_SCALE`，`band_floor` = `BAND_FLOOR`； 其他
+值四舍五入到 0.01； `top_line`，这样说的线路，只有在它说`"cycles"`的地方； `feet`，相同的
+记录读取它的脚（使用`over`，它被读取的行，`reach`或`sole`），它的 `says` 和
+`top_line` 与屏幕相同； `why` 缺席，它说 `"cycles"`； `says` 为
+`"cycles"` 或 NULL； 没有钥匙告诉假的权利）； `unwitnessed` 仅在
+目睹的情况下才为真； 不问的地方不在。 `cue` 和
+`bob` 仅在图片经过的地方记录。 同样的读数用于搜索的切割
+(`--anchor motion-auto`)、固定切割
+(`--cycle fixed`、`fixed_count`) 和 循环播放时循环（`ring_steps`，告诉剪辑的 `cycles`
+，因为单独的循环太短而无法读取两个间隔）。 `video-set` 传递每个项目的视图。 在
+合成步行者`tests/video/test_walk_steps.py`上的合成步行者（一旦
+踩到脚底，除非保持不动或拉到整个地面，否则身体会以3 px上升和下降的方式上升和下降；
+被切割的步行者在身体两侧摆动手臂：每只手臂 8 像素 任意一种方式的身体中部
+（`ARMS_IN` 在测试中），身体的两侧分开 28 px，因此上半身的每个带都会移动
+仍然保持在节拍上； 通道的其他步行者以 16 像素的速度摆动他们，经过身体的
+侧面），从后面看到的步行者的远脚隐藏在近一处（两英尺以上的
+间隔）有一个步行者 20 帧的周期为 20 帧，三张 24 帧，17.5 和 18.5 帧的周期：其顶部
+线每隔上升和下降两次； 切割一个周期（在一帧内），`cycles` True，`steps` 2；
+没有视图 没有读取任何提示。 同一个步行者的远腿与近一（腿相同），没有
+视图和 `--view back_diagonal`，仍然被切割一个周期（视图的提示表示 `"alike"`，其中 没有
+更拒绝，鲍勃目击者）。 前对角行走者，其近脚向
+摄像头迈出，将远一的距离（脚下的两分之二连结），循环16和18帧：使用
+`--view front_diagonal` 切割一周期（16、18 帧）； 它的脚线在地板上移动，不会
+翻转 1 个区间（`says` null），其顶线每间隔上升和下降两次； 没有
+视图 没有像以前一样被切割（32、36 帧：两个循环）。 从后面看到的行者（17.5
+on Ones；无视图和`--view back_diagonal`）和前对角行走器（16，`--view front_diagonal`）
+被抱住身体的顶线仍然没有上升和下降（线左（少它的流量）
+范围在身体高度和以下的 `BOB_FLOOR` 范围内 `BOB_ROWS` 行）：两个间隔（两个周期），
+`cycles` 假，`unwitnessed` 真，并警告命名切割。 从远处看到的步行者
+脚隐藏（17.5 上，看不到）和近脚走出的前对角步行者（16，
+`--view front_diagonal`），腿上起落3像素，双臂摆动16 px
+身体中部，越过其两侧（上半身变宽并缩小两次间隔）
+手臂摆动的带子，被切割一个周期：Bob 说 `"cycles"`，它的 `body.scale` 在
+下 `0.6`，其最大频段 `reads` 超过 `0.4`，其 `body.depth.ratio` 至少为 `BOB_RIGID`
+`body.depth.moved` 至少 `STRIP_FLOOR`。 行走者测试见证，或切割的目击者
+读取一步，它们的手臂在身体中间摆动 16 像素，超过其
+侧面（十九个表格， `PAST_ITS_SIDES`），读作双臂伸入双臂的步行者： 无
+是一个无声的半周期。 一个人的脚每一个循环相遇一次的步行（步行者的远处隐藏的步行者，18.5 框架在
+上，20 对，两人两人，24 对； 17.5 和 20，无视图和
+`--view back_diagonal`； 近脚走出的前对角步行者，18，`--view front_diagonal`；
+步行者的远脚隐藏，腿都一样，沿着弧线和立方体携带； 同一个步行者在夹子上方的脚上转了 15
+度）被切割了一个周期。 Wide Walker 与
+（`--view side` 和 `--view front_diagonal`）相距 46 帧，有目击者，没有任何名字。 按选定，
+命名（`cut_witness.held`，警告）：23 帧上的滑动脚 `one step`，30 帧
+`one step` 用于跛行，23 没有字表示步行者在图片上的阴影上静止不动
+每步摇晃两次，以及一个没有字的循环在图片上摇摆一次或 慢一点。
+侧行者，其两步是一侧的轮廓（46 帧周期，近距离和远端音色或四个相隔），通过
+简介，不要求无视或使用 `--view side`，并且是 切两步（46 帧） 像以前一样，
+见证，没有任何名字。 同一个46帧的步行者拍摄的前对角线，它的远腿四声离
+近一个，用`--view front_diagonal`询问：图片通过，但脚提示翻过1
+间隔开启（`says: "steps"`）：两步，46帧，见证，无名。
+相同的 46 帧步行者的双腿拉动（手臂仍然有四个音调），用 `--view` 设置为
+`front`， `front_diagonal`、`back`和`back_diagonal`：图片通过，提示说`"alike"`，
+的顶线上升和下降 一次间隔（一步），因此其 `half` 相关性为负：无
+见证、两步、46 帧、`unwitnessed` 和警告。 同样，它的腿同样被绘制，
+每条腿的宽度是两倍（线的两侧为 10 px），因此双脚在
+的间隔中可以看到在一起，每次传球的间隔都可以隐藏起来： 查看和`--view`设置为`side`，
+`front_diagonal`和`back`：两步，46帧， `unwitnessed`，警告； 在视图中，提示说
+`"alike"`，没有视图没有读取任何提示。 屏幕上固定的灯光照亮的宽阔的行走器，右侧较轻的
+（脚部最多 12 个音调），无视的询问，`--view` 设置为 `side`，
+`front_diagonal` 和 `back_diagonal`：脚的阴影随着它们的距离而移动，
+转动超过半个间隔； 没有目击者：两个步骤，46 帧，警告。 同样的步行者（腿
+5 px) 腿向前摆动时提起 6 像素，并在屏幕上固定的灯 不同顶部
+到底部（12 音），用 `--view` 询问 设置为 `front`、`front_diagonal`、`back` 和 `back_diagonal`：
+提示随摆动移动 并打开半个间隔； 没有目击者：
+46 帧，警告。 宽行走者远远地四音（一个通行证可以隐藏）：使用
+`--view side` 或 `front_diagonal` 提示超过 1 个间隔 (`"steps"`)：两步，46帧，
+无警告； 没有视图 没有读取任何提示，没有任何目击者：46 帧，`unwitnessed`，警告。
+宽阔的腿部（46 帧循环，每 23 帧交叉，一个传球可以隐藏），抬起和
+整个画面沿着一个平滑的圆弧 24 像素深，并且它的身体保持不动，沿着
+无论哪种方式，沿摇摆 12 像素、长 4 个间隔（92 帧）和在夹子上的斜坡 24 像素下弧，
+每三帧一行：每帧切割两步，46帧，带有`unwitnessed`和警告。 为了
+Bobbbing Walker 它的 `half` 是 `-0.28` 或更少（少它的流量，它的线路每隔一段时间就会起伏）；
+对于它的 `rows` 仍然是 `BOB_ROWS` 下的一款。 在此更改之前，四种中的每一种都被剪掉了
+一步，数了两个，没有任何警告这么说。 从后面看到的步行者的远处隐藏在
+近一（循环17.5框架，双腿绘制），沿着弧线和立方体携带：切一个
+周期； Bob 说 `"cycles"` 的 `quarter` 为 `-0.28` 或更低。 从后面看到的沃克
+远脚隐藏在近一后面（一个循环 20 帧，两张两张，24 张，17.5 和 18.5
+帧上的帧）也有`body.share`至少`0.3`，`body.scale`至少`0.6`，`edge` 0，每个频段
+see still on the being on the beating （`body.still_bands` 等于看到的带数），它的 `why` 将
+命名为身体自己的。 步行者从远处的脚背后看到的步行者（循环 17.5 框架，看不到）和
+近脚走出的前对角步行者（循环 16， `--view front_diagonal`)，他们的身体
+上升和下降两次间隔 整个脚，脚和所有：切两个区间，`unwitnessed`，
+警告； BOB的`half`是`0.28`或更多，`quarter` `-0.28`或更少（仅顶线上升
+并下降 两次间隔），其 `body.share` 在 `0.3` 下，其 `why` 表示其最低行上升
+并随之下降。 宽腿的侧行者（46帧循环，每23个
+帧穿越台阶，通过可以隐藏），保持静止或在腿上一步一步地上升和落下，图片摇晃
+上下 3 px 上下两次 (dy = round(3 sin(4 pi k / 23))): 两步, 46 帧, `unwitnessed`,
+警告； 保持不变，它的 Bob 的 `half` 是 `0.28` 或更多 `quarter` `-0.28` 或更小，其 `why`
+说它的最低行随之上升和下降。 从后面看的行者（17.5，上升和下降两次
+在其腿上有一个间隔），它的框架在鞋底行切割，因此最低行是每帧的最后一行：两个
+间隔， `unwitnessed`，警告， `edge` 超过 0 和 a `why` 命名框架的最后一行。 读完
+绘制的框架 `legs.strike_signals` 和 `legs.body_signals`, 五个不起起落落的步行者
+腿上的间隔两次（宽腿一样的一面） Walker, interval 23, 保持静止, 携带整个
+一步一步，或者在它的腿上起伏一次；从后面看的步行者，腿
+同样，间隔 17.5，保持静止或携带整个上升和下降间隔两次），每个间隔向上移动
+并按整个图片 3、6 或 12 像素，无论哪种方式 d/4, d/2、D 或 2D 帧（D 其间隔）
+在四个阶段：没有见证。 其中三个（侧行者保持静止并在其腿上，步行者
+从后面保持静止）放大和缩小 0.5，1、2 或 4% d/4、d/2 或 D 帧关于
+的脚、中部或头部，在两个阶段：没有见证。 Walker 头部平坦，
+圆形，尖或有耳朵（静止或在腿上一步一步地站立或起倒），放大和缩小
+4 % 无论哪种方式，每季度或整个循环的脚、中间或头部的图片（11.5、
+23 或 46 帧）：没有见证两个步骤 一步间隔(23帧)，或一步的切割，表示
+为一或两个周期，也不是两个循环(92)的切割。 宽阔的行走器保持在其
+腿上，无论哪种方式都放大和缩小4％的脚每步（每个11.5框架），
+的头部画得更窄 随着图片的放大（因此，屏幕上的带子在屏幕上保持不动）
+和它下方的身体在节拍上摆动：要么是它的躯干，其半宽度可以摆动 4 像素，
+四分之一的节拍关闭变焦，与它或对抗它； 或 13 行深绘制的更窄
+随着图片的放大，在
+缩放之前，无论哪种方式，在变宽和缩小 4 px 的斗篷上缩小了 4 个像素。 通过循环，没有任何东西见证它（`unwitnessed`，警告），它永远不会被切割成 23 个
+帧（半个周期），未命名为两个步骤； 以 23 帧的间隔读取其帧，其顶行
+间隔上升和下降两次（`half` `0.28` 或更多，`quarter` `-0.28` 或更少），至少一根
+仍然保持在节拍上，没有目睹，`why` 命名上半身的宽度。 以 16 帧的间隔读取
+绘制的框架（128 帧）：在第 140 行种植的脚上的一列 20 px 宽，
+的顶部上升和下降 3 行 两次间隔，它的表冠（11 行）和
+下方的列保持不动，它的肩膀（表冠下方的 41 行）变宽和缩小 2 px
+的四分之一 节拍：看到五个乐队，一支保持在节拍上，四次在
+上移动； 没有目睹，`why` 将上身的宽度命名为。 侧行者在
+上起伏一次（它穿过它的台阶），运行：两个鞋底从
+在身体高的情况下接地； 无论哪种方式，仍然或在图片上移动 6 像素，每个 d/2（两个阶段）或
+每个 D 帧：从未见证过。 侧行者从后面绘制的视线或对角线画脚，
+每个鞋底最多可达 6、12 或 24 像素，脚向后，脚向前抬起 8 像素
+（最低的行是种植的脚，通过它的台阶滑下屏幕）； 仍然，或在图片上
+每个 d/2 帧移动了 3、6 个（四个阶段）或 12 px，或每个 d：从未见证过的 6 个像素。
 
-**The order the feet are drawn in.** `legs.feet_order(frame)` reads the order a frame draws its two feet in.
-`ground` records the first and last column of each run of solid pixels within `legs.CONTACT` (0.005 of the body's
-height, at least one row) of the frame's lowest row, and `height` records the body height. The feet are seen
-`apart` when the foot band (the lowest `legs.FOOT_BAND`, 0.08, of the height) parts at its widest empty run, and
-that run spans at least `legs.FEET_APART` (0.02) of the height. Where they are apart, `depth` measures how many
-rows lower the right foot's lowest solid row is drawn than the left's, `left` and `right` record each foot's
-contact columns within `CONTACT` of its own lowest row, and `sway` records how far right of the middle of that
-empty run the mean column of the upper half of the body lies. From the front, the back, or a diagonal, the foot
-nearer the viewer is drawn lower, and the nearer foot changes sides once a step, twice a cycle. Counted over a
-crossing interval or a cut, those changes say how many steps it holds. The view's label is not taken for it,
-because a generated walk's label may be wrong: the clip must show that its two sides of feet are its two legs, or
-nothing is witnessed. Before its gates, `local_cycle.order_word(order, span)` leaves out
-(`local_cycle._off_ground(order)`) every frame whose feet are read apart but either of whose two sides (its `left` or
-`right` contact columns) shares or touches no column of anything standing on the lowest row (`ground`, the runs on
-the lowest rows) in any frame of the clip, treating those frames as not seen apart. A foot is drawn over the ground
-the walk stands on; a tail whose tip dips into the foot band beside the feet parts the band at its widest gap from
-both feet and, read as a foot, puts the foot drawn lower on the side it is not and back again, changes of side that
-no foot makes and that could count half a cycle as a whole where previously only subsequent gates held it by chance.
-A foot lifted over columns where nothing ever stands is left out with those frames; the order then reads fewer
-frames, never more.
-`local_cycle.order_word(order, span)` tests the frames across a span through a sequence of
-gates in order: the feet must be seen apart in at least `legs.FEET_APART_SHARE` (20 %) of the frames; the depth's
-swing (10th to 90th percentile) must reach at least `ORDER_ROWS` (2) rows and `legs.REACH_MIN` (0.015) of the
-height, or the feet are drawn level; each frame's lower side is read where one foot is at least an eighth of the
-swing (at least one row) lower; no change of side may have the lower foot's contact before it and the other
-side's contact after it share or touch a column, which marks one foot sliding under the body from one side to the
-other as seen from the side; nothing standing on the lowest row may slide along it `ORDER_TRAVEL` (0.8) of the
-feet's median distance apart or more (`_travel` follows each run frame to frame while it touches exactly one run
-of the next frame, starting afresh where runs meet or part); and the upper body's sway (10th to 90th percentile)
-must stay under `ORDER_SWAY` (0.5) of what a tilt about the feet would need to draw one foot that much lower (the
-swing times `ORDER_REACH`, 0.75, of the height, over the feet's distance apart), because a picture rocking on its
-feet draws one foot lower and then the other. Then at least three changes are required, and their rate over the
-span (the span over the mean distance between changes) must fall within `ORDER_SLACK` (0.2) of two, four, or one,
-with no two changes more than twice their mean apart (`ORDER_WORDS`), giving `"two steps"`, `"four steps"`, or
-`"one step"`, or null with `why`. The record keeps `apart` (the share of frames seen apart after leaving those frames
-out), `swing`, `floor`, `changes`, `slides`, `spacing`, `travel`, `sway`, `tilt`, `per`, `says`, `why`, and
-`off_ground` (the list of frames left out, present only where any frame is left out).
-It is not read from the side (`--view side`,
-`local_cycle.SIDE_VIEW`), where the two sides of the feet are the front foot and the back foot rather than two
-legs. In `local_cycle.read_cycles(..., order=None)`, `video-loop` passes `order=[legs.feet_order(f) for f in
-frames]`. After the foot cue's refusal and the body's word, where the body does not witness two steps an interval
-and the order says `"two steps"` over the crossing interval, the crossings mark cycles: `cycles` is true, and
-`why` records that the foot drawn nearer changes sides `<per>` times an interval, the clip's two sides of feet
-its two legs (none slides from one to the other, the upper body sways `<sway>` px of the `<tilt>` a tilt would
-need): two steps an interval, the feet meet once a cycle. The record is kept as `cycle.step_count.cycles.order`.
-Where nothing witnesses, `why` adds the order's own reason ("the order of the feet is not read from the side"
-from the side). A diagonal walk whose feet pass each other on the screen, one foot always drawn lower and the
-other passing it on either side, shows the same changes a side walk does (a planted foot sliding under the body
-past the other), and the order does not witness it: its crossings stay on steps or its cut is held, named. A side
-walk is never read on the order, and reading which foot passes in front of which on the screen is not done here.
-As a named limit, a tail hanging over the columns the feet stand on is still read as a foot; the gates after the
-reading (the sliding check, the ground travelled, the upper body's sway) are what hold it.
+** 双脚的绘制顺序。** `legs.feet_order(frame)` 读取顺序 a 帧绘制它的两个脚。
+`ground` 记录了 `legs.CONTACT` 内的每一行实心像素的第一列和最后一列（0.005 身体的
+框架的最低行的高度，至少一行），以及 `height` 记录身高。 看到脚
+`apart` 当脚带（最低 `legs.FOOT_BAND`, 0.08，在其最宽的空运行处的高度）部分，以及
+至少跨越高度的 `legs.FEET_APART` (0.02)。 分开的地方，`depth` 测量的是多少
+行，右脚的最低实行比左侧绘制，`left` 和 `right` 分别记录 脚的
+联系列在 `CONTACT` 内的自己的最低行，`sway` 记录该
+中部的右侧有多远，运行上半部分的平均列 身体撒谎。 从前面、后面或对角线，靠近观察者的脚
+被绘制得更低，较近的脚每步向两侧移动一次，一次循环两次。 计算
+交叉间隔或切割时，这些变化说明了它容纳了多少步。 视图的标签不是它的，
+，因为生成的步行标签可能是错误的：剪辑必须显示其两侧的脚是它的两条腿，或者
+没有目睹任何东西。 在其门之前，`local_cycle.order_word(order, span)` 排除了
+(`local_cycle._off_ground(order)`) 的每一个其脚被读取但其两侧的任何一帧（其 `left` 或
+`right` 联系列） 任何帧中的最低行（`ground`，在
+上运行）的任何列都没有任何列 剪辑，将这些框架视为分开看待。 一只脚在地面上画
+步行站立； 尾巴的尖端伸入脚带的尾部带，将带分在与
+双脚的最宽缝隙处，将脚拉到侧面的下方，并再次返回，侧面的变化
+没有脚制造，这可以算作一个整体的半个周期，以前只有随后的大门偶然抓住了它。
+将脚抬高到没有任何东西的立柱上，这些框架都被遗漏了； 然后，该订单读取的
+帧更少，再也没有了。
+`local_cycle.order_word(order, span)` 通过一系列
+门测试跨跨度的帧：至少 `legs.FEET_APART_SHARE` (20 %) 框架； 深度的
+摆动（第 10 到 90 个百分位数）必须至少达到 `ORDER_ROWS`（2）行和 `legs.REACH_MIN`（0.015）
+高度，或脚绘制水平； 读取每帧的下侧，其中一只脚至少是
+秋千（至少一排）较低； 侧面没有变化的侧面可能有下脚的接触，而另一侧的
+侧的触点在共享或触摸柱子后，将一只脚从一侧滑到
+从侧面看的其他； 站在最低排的任何东西都不能沿着它滑动 `ORDER_TRAVEL` (0.8) 的
+英尺的中位距离或更多（`_travel` 跟随每个运行帧到帧，而它正好触及一次运行
+，从重新开始运行或部分开始； 和上身的摇摆（第 10 到第 90 个百分位）
+必须保持在 `ORDER_SWAY` (0.5) 下方的倾斜度才能拉出那么多的脚 下部（
+摆动时间 `ORDER_REACH`，0.75，高度，超过脚的距离），因为在其
+脚上摇摆的画面画了一个 脚低，然后另一个。 然后至少需要进行三个更改，并且它们在
+跨度上的速率（跨越平均距离的跨度）必须落在 `ORDER_SLACK` (0.2) 内的二、四或一的范围内，
+没有两个变化的平均值（`ORDER_WORDS`），给出 `"two steps"`、`"four steps"` 或
+`"one step"`，或`why` 为空。 该记录保留了`apart`（将这些帧保留后看到的帧份额
+），`swing`，`floor`， `changes`、`slides`、`spacing`、`travel`、`sway`、`tilt`、 `per`、`says`、`why`和
+`off_ground`（保留的帧列表，仅在剩余任何帧的地方存在 出）。
+不从侧面读取（`--view side`，
+`local_cycle.SIDE_VIEW`），其中双脚的前脚和后脚而不是两个
+腿。 在 `local_cycle.read_cycles(..., order=None)` 中，`video-loop` 传递 `order=[legs.feet_order(f) for
+帧]`。 在脚提示被拒绝和身体的话之后，身体没有见证两步间隔
+，并且命令说 `"two steps"` 在交叉区间内，交叉点标记循环： `cycles` 为真，
+`why` 记录到较近的脚改变侧面 `<per>` 乘以间隔，夹子的两侧
+两条腿（无一根滑到另一条，上身摇摆`<sway>` PX的`<tilt>` 倾斜将
+需要）： 步一隔，双脚每周期相遇一次。 记录保存为 `cycle.step_count.cycles.order`。
+在没有见证的情况下，`why` 添加了命令自己的原因（“脚的顺序不是从侧面读取的”
+从侧面）。 一只脚在屏幕上相互通过的对角步道，一只脚总是拉得更低，
+其他在两侧经过它的其他人，显示出与侧行道相同的变化（在身体下方滑动的种植脚
+经过另一个），命令没有见证它：它的十字路口停留在台阶上，或者它的切割被保持，命名。 一面
+走路永远不会在顺序上阅读，并且阅读哪个脚在屏幕上的前面没有在这里完成。
+作为一个指定的限制，一条挂在柱子上的尾巴仍然被解读为脚； 之后的大门
+阅读（滑动检查，地面行驶，上身的摇摆）是它的固定方式。
 
-**Choosing the cut.**
+** 选择切割。**
 
-- The clip does not show its steps (no feet seen, a legless body, a lean that does not turn over, under
-  three crossings): the search's cut is kept as the search cut it, and then held to the body's word like
-  every other cut (see "The cut's witness" below); `cycle.step_count` and `cycle.cut_witness` are recorded.
-- The search's cut is a two within **1.5** frames of phase (`crossings.PHASE_TOLERANCE`): kept, every
-  image and frame as the search alone cuts it.
-- Otherwise the cut is among the cuts that cover two steps — any start, any length the count allows,
-  inside an explicit `--min-len`/`--max-len` but not the state's window, half the clip or the gait
-  fallback's ceiling (a walk slower than the window is cut two steps long). Those in phase, if any, are
-  read at the wrap: the flow off of the cut's last and first frames (section 2, "The flow reading", on
-  the clip's own path and box, its frames moved as the cut will be corrected, read once:
-  `repair.clip_flow_states`, `repair.ring_scores`), the top band's jump (`repair.seam_pop`, "The seam
-  pop" below) and the wrap over the cut's step (`ratio`, what the seam gate holds a loop to). The cuts in
-  phase whose top does not pop, whose `ratio` is at most the seam gate's **2.0** (`--seam-max`) and whose
-  two seam frames are both under **3.0** (`repair.FLOW_LIMIT`), the worse within **0.5** of the smoothest
-  such cut's (`local_cycle.SEAM_FLOW_BAND`), are taken nearest the clip's own way on at the wrap
-  (`closure`, as for a counted cut); where none passes, in phase first, then a calm top, then the flow
-  limit, then the seam gate, then the smoothest seam (`method: observed-two-steps-v1`, `cycle.candidates`
-  ranked, `review_recommended` when none passed). Of the first four (`local_cycle.SEAM_TRIES`) the first
-  whose seam the gate will pass is taken, read as the gate reads it before anything is cut
-  (`loop.seam_on_cells`: the cut corrected as it will be, its wrap over its step on the analysis
-  thumbnail; `step_count.seam_gate.tried`): the correction of one cut can leave a jump at its wrap that
-  no reading of the clip shows. For the cuts of two steps that foot crossings choose among, a cut whose
-  seam passes the seam gate is now read for its pop too: of the first four cuts, the first that both
-  gates pass is taken, the search's own cut stands only where both pass it, and
-  `step_count.seam_gate.tried` rows and `step_count.search` gain `pop`, `pop_gate`, and, where
-  unreadable, `pop_skipped` ("The seam pop gate" above). Each reading is a whole correction, six fine searches of the motion
-  anchor, and the cut taken is corrected once more, so a gate that tries all four corrects five cuts;
-  the search reads a row of its shifts at once, to the values one patch at a time gives ([loop
-  review](loop-review.md#explicit-xy-motion-correction)). A part on a beat of its own — a tail, a staff — that closes on no cut of
-  two steps leaves every one with a wrap that jumps: the first is cut, still two steps; where the gate
-  would refuse its wrap, the frames beside it are made again from the clip's frames a cycle apart ([the
-  overlapped wrap](#the-overlapped-wrap--a-part-on-its-own-beat-that-no-cut-of-two-steps-closes),
-  section 2), and the seam gate says whether it closes, as for any cut.
-  The pixel search's repeat rule is not asked: a part off the legs' beat — a tail on its own beat —
-  repeats on its own, and its seam is the flow repair's (section 2). `step_count.repeat` records the
-  search's word on the cut, and a cut it would refuse, or one that passed no gate, is a warning line.
-- A search's cut the count does not refute — a two out of phase, or uncertain — and whose own seam the
-  gate passes (`step_count.search.seam`) gives way only to a two-step cut that closes: one of the cuts that
-  passed the gates above (in phase, its top calm, its wrap within the seam gate of its step, its seam under
-  the flow limit) whose seam the gate passes. Where none does, the search's cut is kept, every image as the
-  search alone cuts it (`steps` written where it is a two), and `step_count.declined` names the best
-  two-step cut, its phase, whether it passed the gates and its seam, with a warning line. A cut that plays
-  a step a clip shows unevenly, or a part on its own beat that closes on no two steps, would otherwise
-  trade a loop that passes for one the seam gate refuses. A search's cut the gate refuses as well gives way
-  as before — the two-step cut's wrap may yet be closed by the overlapped wrap (section 2) — and so does
-  one the count refutes, one step or three, each seen; the seam gate says whether the loop passes.
-- The clip shows its steps but no cut of two: the search's cut, unless the count refutes it — then the
-  search runs again refusing what the crossings refute, and a search that finds nothing lists each
-  refused window's count (`cycle.candidates[].step_count`), those the crossings refute last.
+- 夹子没有显示它的脚步（没有看到脚，没有腿的身体，一个不翻身的瘦肉，在下面
+  三个交叉点：搜索的切割被保留在搜索切割它，然后像身体的词一样
+  每隔一个剪辑（见下面的“切割证人”）； 记录 `cycle.step_count` 和 `cycle.cut_witness`。
+- 搜索的切割是 **1.5** 相位中的两个帧 (`crossings.PHASE_TOLERANCE`)：保持，每个
+  图像和框架，因为搜索仅将其剪切。
+- 否则切割是涵盖两个步骤的切割之一 - 任何开始，计数允许的任何长度，
+  在明确的 `--min-len`/`--max-len` 中 状态的窗口、夹子的一半或步态
+  后备的天花板（步行比窗户慢两步长）。 那些同相的，如果有的话，是
+  在包装中读取的：切割的最后一帧和第一帧的流出（第2节“流读”，在
+  上，它的帧移动了 在切割时，请阅读一次：
+  `repair.clip_flow_states`，`repair.ring_scores`），顶带的跳跃（`repair.seam_pop`，“接缝”
+  弹出“下面）和包裹切割的步骤（`ratio`，接缝门保持一个环）。
+  其顶部不弹出的相位，其`ratio`最多为接缝门的**2.0** (`--seam-max`)
+  两个接缝帧均在 **3.0** (`repair.FLOW_LIMIT`) **0.5**最平滑
+  此类剪辑 (`local_cycle.SEAM_FLOW_BAND`) 是在包裹中最接近剪辑自己的方式
+  （`closure`，作为计数切割）； 没有经过的地方，先是同相，然后是平静的顶部，然后是流动
+  限制，然后是接缝门，然后是最平滑的接缝（`method: observed-two-steps-v1`，`cycle.candidates`
+  排名，`review_recommended` 没有通过时）。 前四个 (`local_cycle.SEAM_TRIES`) 中的第一个
+  门将通过其接缝，在门读取之前阅读它
+  （`loop.seam_on_cells`：切割按原样校正，其包裹在分析步骤上
+  缩略图； `step_count.seam_gate.tried`）：修正一次切割可以在其包裹中留下跳跃
+  没有阅读剪辑显示。 对于脚交叉选择的两个步骤的切割，一个切口
+  Seam Pass the Seam Gate 现在也被读取为它的流行音乐：在前四个剪辑中，第一个两者都
+  Gates Pass，Search自己的Cut仅在通过它的地方，
+  `step_count.seam_gate.tried`行和`step_count.search`增益 `pop`、`pop_gate`，以及
+  不可读的地方，`pop_skipped`（上面的“缝合点”）。 每个读数都是一个完整的修正，对
+  锚点的六次精细搜索，并再次校正了切割，因此尝试所有四个的门都可以纠正五个切割；
+  搜索一次读取一行位移，一次补丁的值（[loop
+  评论](loop-review.md#explicit-xy-motion-correction))。 一个自己节拍的部分——一条尾巴，一个法杖——关闭了
+  两步，每一个都带有跳跃的包裹：第一个是切割的，还有两步； 在门
+  将拒绝其包装的情况下，其旁边的帧由剪辑的帧重新组成一个周期（[The
+  重叠） wrap](#the-overlapped-wrap--a-part-on-its-own-beat-that-no-cut-of-two-steps-closes),
+  第 2 节），接缝门说明是否关闭，就像任何切割一样。
+  像素搜索的重复规则不问：腿上的一个部分——一个单独的节拍的尾巴——
+  自己重复，它的接缝是流动修复的（第 2 节）。 `step_count.repeat` 记录了
+  搜索的单词，它会拒绝或通过没有门的切口是一条警告线。
+- 一个搜索的切割不会反驳——两个异相或不确定的——它自己的接缝
+  门通过（`step_count.search.seam`）仅让位于两步削减 关闭：
+  经过上述大门的切口之一（相位，其顶部平静，其在台阶的接缝门中，其接缝在
+  下的流量限制），其接缝通过门。 无效的地方，保留搜索的剪切，每张图像仅作为
+  搜索来剪掉它（`steps`写在两个位置），`step_count.declined`命名为最好的
+  两步切割，其相位，无论是通过大门和接缝，都带有一条警告线。 播放
+  的切割 a 剪辑显示的步骤不均匀，或其自身节拍的部分没有关闭两个步骤，否则
+  交易一个循环，以换取一个接缝门拒绝的环路。 搜索的切割也拒绝了
+  ——两步切割的包裹可能被重叠的包裹（第2节）封闭——
+  也是一个计数反驳的，一个 步骤或第三步，每个都看到； 接缝门说明环路是否通过。
+- 片段显示了它的步骤，但没有两个：搜索的剪辑，除非计数反驳它 - 然后
+  搜索再次运行拒绝交叉点反驳的内容，并且没有找到每个的搜索
+  拒绝了窗口的计数 (`cycle.candidates[].step_count`)，那些交叉口反驳的。
 
-A cut taken on two steps records `cycle.steps` (`{"count": 2, "by": "crossings"}`) and `strip.json`
-says `steps: 2`: `video-cycle-align` reads its return half way as the step it is (section 4). The step
-screen below then has its word only where the count does not: its pixel suspicion is kept as
-`pixel_suspect`, `suspect` false. A count given (`--steps`) is the word on the search's cut, and the
-crossings are not asked.
+两步切割记录 `cycle.steps` (`{"count": 2, "by": "crossings"}`) 和 `strip.json`
+说 `steps: 2`：`video-cycle-align` 将其返回的半路读取为步骤（第 4 节）。 步骤
+屏幕仅在计数不存在的情况下有其单词：其像素怀疑保留为
+`pixel_suspect`、`suspect` 假。 给定的计数 (`--steps`) 是搜索切割的单词，并且不要求
+交叉点。
 
-**The cut's witness.** In `video-loop --anchor motion-auto` (a walk or run whose cycle is searched: `--cycle auto`
-or `periodic`), right after the step count (`loop._by_steps`) has chosen the cut and before any frame is cut,
-`loop._witnessed(cycle, frames=...)` holds the chosen cut s/L to the body's word, whichever way it was chosen:
-the pixel search's cut, two steps by the clip's crossings, crossings read or not read; it does not run for a count
-given (`--steps`), a fixed cut, `--anchor none`, or any state that is not a walk or a run (motion-auto refuses
-those). This witness is needed because legs drawn alike loop as well on one step as on two; crossings read off
-feet that slide down the screen through their step (as a view from behind or a diagonal draws a planted foot),
-or off a shadow under the feet on a picture that moves, count half steps or quarter steps; and a shadow under the
-feet can leave the step count no feet to read, handing out the search's one-step cut with nothing named.
-`local_cycle.cut_word(signals, length)` reads the body's word, `local_cycle.body_word`, one line in both
-places of `local_cycle.CUT_LINES` = `{'screen': 'on the screen', 'feet': 'over its feet'}`: the line on the
-screen, less its flow (`bob_word(signals, L)`), and the line over its feet (`bob_word(..., feet=True)`,
-`local_cycle.over_feet`, taking the line less the lowest solid row, `reach`, or less the lowest opaque row,
-`sole`, whichever leaves less of its rise and fall twice an interval; there each `why` names it "{name} over
-its lowest {solid|opaque} row"). On the screen alone, a head rising twice in one step
-reads as two steps, and the feet leave no such rise and fall over them; over the feet alone, the two feet's
-heights, taken in by turns, read as the body's, and the screen line has none of them. The price is the
-design's: a walk whose rise and fall shows in one place only is not witnessed. A picture swaying up and down
-once a cut or slower, which the flow taken out at the cut's length leaves whole, hides the rise and fall on
-the screen while the line over the feet reads it, and such a walk's cut is held, named; a walk leaning
-further on its feet as it goes can do the same over its feet on a cut a frame longer than the one it is cut.
-The body's word is read (`local_cycle._cut_lines`) on the cut L, on half of it (L/2) and on twice it (2L),
-and the cut's word is the first it rises and falls twice on, the same line in both places: `"two steps"` on
-L (the cut is a cycle); `"four steps"` on L/2 (two cycles); `"one step"` on 2L (once in the cut); null where
-none. It returns `{says, by, lines, on, why, mark}`: `by`, `["screen", "feet"]` where the body said the
-word and `["order"]` where the order did, never one place, only where it says one; `lines`, each place's
-record, `{screen: {...}, feet: {...}}`, each `{says, bob, on, why}` (`says` in both places the body's word,
-the same in both, the cut's word where the body said it, the body's reading as it stood where the order did,
-`bob` that place's reading on the cut, `on` its reading at L/2 or 2L that said four steps or one step, with
-its `interval`, only for four steps or one step, `why` only where `says` is null; the record over the feet's
-`bob` and `on` record `over`, the row it was read over, `reach` or `sole`); `on`, for four steps or one step,
-the screen's reading that said it, with its `line` (`"screen"`), `interval` and `top_line`; `why`, only
-where nothing says a word: each place's why, repeated ones once, joined by "; "; `mark`, only where marked.
-Where the cut stands (two steps or four steps) and its lowest row (the one the line over the feet is read
-over: `sole` where the record over the feet was read over `sole`, else the lowest solid row) rises and falls
-twice the cut more than the line that stood (`top_line`) does on the screen (`local_cycle.own_beat`'s `sole`
-or `lowest` greater than its `beat`, both rounded to two places), the record carries `mark: {over, feet,
-beat}` (`local_cycle._feet_mark`), in rows up and down to two places. The line over the feet is then the
-feet's as much as the body's: a foot hidden behind the other shakes it so once a cycle, and a cut of two
-cycles could be stood on it as one. A mark holds nothing: the cut stands as its word says, and nothing is
-warned or left out for it. Two steps or four steps: the cut stands, and `cycle.cut_witness` records
+** 切割的见证。** IN `video-loop --anchor motion-auto`（搜索周期的步行或跑步：`--cycle auto`
+或 `periodic`），在步进计数（`loop._by_steps`）选择切割和切割之前，
+`loop._witnessed(cycle, frames=...)` 选择的切割 s/L 到身体的单词，无论选择哪种方式：
+像素搜索的切割，剪辑的交叉点的两步，读或不读的交叉点； 它不适用于给定的
+计数 (`--steps`)、固定切割、`--anchor none` 或任何不是行走或跑步的状态 (motion-auto 拒绝)
+那些）。 需要这种见证，因为腿在一步和两步上一样循环； 交叉点读出
+脚，通过他们的台阶向下滑动屏幕（作为从后面的视图或对角线绘制一只种植的脚），
+或在移动的图片上从脚下的阴影中移开，数半步或四分之一 步骤； 而
+脚下的阴影可以让步数没有脚来阅读，在没有任何名字的情况下分发搜索的一步。
+`local_cycle.cut_word(signals, length)` 读取身体的字，`local_cycle.body_word`，
+两个地方的一行 `local_cycle.CUT_LINES` = `{'screen': 'on the screen', 'feet': 'over its feet'}`：
+屏幕上的线，减去其流量（`bob_word(signals, L)`）和脚上的线（`bob_word(..., feet=True)`，
+） `local_cycle.over_feet`，取线最少的实线，`reach`，或更小的不透明行，
+`sole`，以较少的上升和下降两次 一个区间；每个 `why` 将其命名为“{name} over
+其最低 {solid|opaque} 行”）。 仅在屏幕上，一个头部在一步中升起两次的头部
+读作两步，脚不会在它们上面留下这种上升和下降； 仅在脚上，两只脚的
+高度，轮流摄入，读作身体的高度，屏幕线就没有。 价格是
+设计的：一个只在一个地方出现的起伏的步行道没有见证。 一幅上下摇摆的图片
+一次切割或减慢的流出，流出的流出整个，隐藏在
+上的上升和下降，而脚上的线则显示它，诸如此类 举行步行剪辑，命名； 一个靠着
+的步行走在它的脚上，它可以在它的脚上做同样的事情，在一个切割的框架上比它被切割的框架更长。
+人体的字在切割 L 上读出 (`local_cycle._cut_lines`) 的一半 (L/2) 和两倍 (2L)、
+和 Cut 的字是第一个上升和下降两次，在两个地方的相同线：`"two steps"` on
+L（切割是一个循环）； `"four steps"` 在 L/2 上（两个循环）； `"one step"` ON 2L（切割一次）； null 其中
+无。 它返回`{says, by, lines, on, why, mark}`：`by`，`["screen", "feet"]`，其中人体说
+字和`["order"]`在哪里订购，从来没有一个地方，只有 哪里说一； `lines`，每个地方的
+记录，`{screen: {...}, feet: {...}}`，每个`{says, bob, on, why}`（`says`两个地方的字体，
+在两个都一样，剪切的字体在哪里说，身体的读数是它所在的位置，
+`bob` 那个地方的读数， `on` 在 L/2 或 2L 的读数上表示四步或一步，使用
+其 `interval`，仅进行四步或一步， `why` 仅在 `says` 为 NULL 的情况下；脚踏
+`bob` 和 `on` 记录的记录 `over`，读取的行，`reach` 或 `sole`）； `on`，对于四步或一步，
+显示的屏幕读数，其`line`（`"screen"`），`interval` 和 `top_line`； `why`，只有
+没有一个字：每个地方的原因，重复一次，通过“;”加入。 `mark`，仅在标记处。
+切割支架（两步或四步）和其最低行（脚上的线被读出
+OVER： `sole` `sole`，否则是最低的实心行）上升和下降
+切割次数的两倍多于屏幕上的线（`top_line`）（`local_cycle.own_beat`'s `sole`
+或 `lowest` 大于其 `beat`，均为两个位置，记录携带 `mark: {over, feet,
+beat}` (`local_cycle._feet_mark`），在行中和向下行进到两个位置。 脚上的线是
+脚和身体一样多：隐藏在另一只脚后面的脚摇晃一次，两个
+循环的切口可以作为一个。 一个标记没有任何东西：切割代表它的话，没有任何东西被警告或被排除在
+中。 两步或四步：切割支架，`cycle.cut_witness`记录
 `{cut: [s, L], ...cut_word's record}`.
-`local_cycle.cut_word(signals, length, order=None, declined=None)` reads the order on the cut: `loop._witnessed`
-passes it the order (none from the side, none where the frames give no top line) and the step count's `declined`
-record. Where the body says neither two steps nor four steps, the order is read on the cut: if it says two
-steps or
-four steps, the cut stands, `by` records `["order"]`, and the record is placed under `order`. Otherwise the
-lines' word stands, the order's record is kept under `order`, and its reason is joined to the cut's why. A cut of
-four steps read on the order is two cycles exactly as one read by the body: `local_cycle.four_steps` is true,
-`video-set` leaves it out (`cycle-four-steps`), and the `video-set` warning reads "its body rises and falls, or
-its foot drawn nearer changes sides, four times in its cut (cycle-four-steps)". Because the order counts the
-changes in a cut rather than whether the cut's length closes them, a cut a sixth short of a cycle still reads two
-steps. Where the cut is the search's, kept because none of the clip's two-step cuts closes (`declined`, the step
-count's record of the best of them), the order does not stand a length the closing refused: `order.says` is null,
-`order.read` keeps the word it read, its why says the order "counts its steps, not whether its length closes, and
-does not stand a length the closing refused", and the cut is held (`cut_witness.held` "unwitnessed",
-`cycle-unwitnessed`). The body's word on such a cut is unchanged.
-A cut of four steps (two cycles) still has its strip counting two steps (`steps: 2`), which `video-cycle-align`
-reads as one cycle; so `local_cycle.four_steps(cycle)` is true and `video-set` leaves the item out of its state's
-cycle alignment (`left_out` `["cycle-four-steps"]`, `local_cycle.FOUR_STEPS`), its loop as cut.
-`video-cycle-align` run on its own reads the cut report beside each loop through `align.held_cut(loop_dir,
-meta_path, meta)`. Where nothing witnessed the cut whole cycles (`cycle-unwitnessed`) or the cut spans four steps
-(`cycle-four-steps`), the loop is named under `held` and the aligner stops under `--multi-cycle fail` before
-rewriting any files, adding "and nothing witnessed some of the cuts whole cycles". Under `--multi-cycle warn` it
-aligns the loop with a warning, matching `video-set` instead of aligning held loops as one cycle without a word.
-Anything else: the cut is held: kept exactly as it was chosen (two of the clip's crossing intervals where the
-step count counted them, else the search's cut), `cut_witness.held` is `"unwitnessed"`, a warning line names
-`cycle-unwitnessed` (`local_cycle.held_verdict(cycle)`, said through `local_cycle.step_verdict`), and
-`local_cycle.unwitnessed(cycle)` is true, so `video-set` leaves the item out of its state's cycle alignment
-(`left_out` `["cycle-unwitnessed"]`); its warning says nothing witnesses its cut whole cycles, so it may hold
-half a cycle or two, and, where its step screen suspects the cut is one step, adds what settles that
-(`video-loop --steps 1`); a cut the step count had already held (crossings left on steps,
-`step_count.cycles.unwitnessed`) is recorded `{cut, held: "step count"}` and named as before.
-A cut two lengths long comes only from the picture read before this step (`loop._two_lengths`,
-docs/video-pipeline.md), and the cut read here is the one that step handed on, so `"one step"` is held,
-never cut again two of its lengths long: a body that rises and falls once in the cut may be one step of a
-walk whose legs are drawn alike (half its cycle), or a whole cycle of a body that rises and falls once a
-cycle: a limp, or a legless body bouncing as it goes (the walk window already admits a legless body's fast
-bounce); nothing that reads no leg tells the two apart, and cutting again two long would loop two cycles of
-the second.
-The warning of a cut held on one step names the line that rose and fell once ("its top line" or "its first
-solid row"), "on the screen and over its feet"; the word being one line in both places, there is no other
-line to say nothing of. `local_cycle.held_verdict` refuses by name, with a
-`ValueError`, a cut held on one step whose record names no line it was read on (no `by` or `lines`), and
-`step_verdict` with it; no engine path hands it one, its one caller saying the record the same run has just
-written. The loop report's `cycle.cut_witness` records `{cut, says, by, lines, on, why, held, mark}` (`by`
-only where it says a word, `on` only for four steps or one step, `why` only where `says` is null, `held`
-only where held, `mark` only where marked); the printed summary's `cycle.cut_witness` records
-`{cut, says, by, held, mark}` (each where present). `by` is `["screen", "feet"]` or `["order"]`, never one
-place; `lines.screen.says` and `lines.feet.says` are the body's word, the same in both, the cut's word where
-`by` is `["screen", "feet"]`, the body's reading as it stood where it is `["order"]`; `lines.*.bob`,
-`lines.*.on` and `on` carry `top_line`, the line that stood. The record over the feet's `bob` and `on`
-record `over`, the row it was read over (`reach` or `sole`). No key in the record tells a right hold from a
-false one.
+`local_cycle.cut_word(signals, length, order=None, declined=None)`读取切割顺序：`loop._witnessed`
+将其传递给顺序（没有从侧面进行，没有帧给出顶线）和步数的 `declined`
+记录。 在车身不说两步或四步的情况下，在切割时读取顺序：如果说两个
+步骤或
+四个步骤，则切割支架，`by` 记录 `["order"]`，记录在`order`下。 否则
+线的字为字，订单的记录保存在 `order` 之下，其原因与切割的原因相连。 切割的
+四个步骤与身体读取的四个步骤完全一样：`local_cycle.four_steps` 为真，
+`video-set` 将其排除在外 （`cycle-four-steps`），`video-set` 警告显示“它的身体起伏，或
+拉近侧面的四倍（循环四步）。 因为订单计算
+在切割中变化，而不是切割的长度是否关闭，因此切割第六个短路 一个循环仍然读取两个
+步骤. 其中剪切是搜索的，因为剪辑的两步切割都没有关闭（`declined`，步骤
+计数的记录 其中最好的），订单的长度不符合关闭的长度 关闭拒绝：`order.says` 为空，
+`order.read` 保留其读取的单词，它的为什么说订单“计算其步数，而不是其是否 长度关闭，
+不支持长度关闭，并保持切割（`cut_witness.held`“未见识”，
+`cycle-unwitnessed`）。 身体对这种切割的字不变
+四步（两个循环）的切割仍然有其带数的条数（`steps: 2`），其中 `video-cycle-align`
+读作一周期；因此 `local_cycle.four_steps(cycle)` 为真，`video-set` 将该项目排除在其状态的
+循环对齐之外 （`left_out` `["cycle-four-steps"]`，`local_cycle.FOUR_STEPS`），其环路切割。
+`video-cycle-align` 通过 `align.held_cut(loop_dir,
+) 读取每个循环旁边的剪切报告 meta_path、META)`. Where nothing witnessed the cut whole cycles (`CYCLE-Unitnessed`)或切割跨度四步
+(`cycle-four-steps`)，循环在 `held` 下命名，对准器在 `--multi-cycle fail` 之前停止
+重写任何文件，添加“没有见证整个周期的削减”。 在 `--multi-cycle warn` 下它
+将循环与警告对齐，匹配 `video-set`，而不是将保持循环对齐为没有字的一个循环。
+其他任何东西： 保持切割：完全按照选择的方式保存（剪辑的两个交叉间隔，其中
+步数计数它们，否则搜索的切割），`cut_witness.held`是`"unwitnessed"`，一个警告行名称
+`cycle-unwitnessed`（`local_cycle.held_verdict(cycle)`，通过`local_cycle.step_verdict`表示）和
+`local_cycle.unwitnessed(cycle)` 为真，因此 `video-set` 将该项目排除在其状态的循环对齐之外
+（`left_out` `["cycle-unwitnessed"]`）； 它的警告说没有任何东西可以看到它的整个周期，所以它可能会保持
+半个或两个周期，并且，如果它的步进屏幕怀疑切割是一步，则添加了解决方案
+（`video-loop --steps 1`）； 步数已经保持的削减（在台阶上留下的十字架，
+`step_count.cycles.unwitnessed`) 记录 `{cut, held: "step count"}` 并与以前一样命名。
+切割两条长度的切割长度仅来自此步骤之前读取的图片（`loop._two_lengths`，
+docs/video-pipeline.md），这里的cut是一步一步的，所以`"one step"`被持有，
+永远不要再剪两个长度：一个在切割中上升和下降一次的物体可能是
+的一步，它的腿被拉成相似（它的一半周期），或者是一个上升的身体的整个循环 并且一旦
+周期下降：跛行或无腿身体弹跳（行走窗已经承认无腿身体的快速
+弹跳）； 没有任何读出腿的东西都不能告诉两者分开，再切两个长会循环两个
+的循环。
+一级切割的警告命名了一次上升和下降的线（“它的顶线”或“它的第一个
+实心行”）、“屏幕上和脚上”； 这个词在两个地方都是一行，没有其他
+行可不说。 `local_cycle.held_verdict` 拒绝按名称，使用
+`ValueError` 的切割记录，其记录命名为没有读取的行（没有 `by` 或 `lines`) 和
+`step_verdict` 与它； 没有引擎路径递给它，它的一位来电者说同一运行记录只是
+编写的。 循环报告的 `cycle.cut_witness` 记录 `{cut, says, by, lines, on, why, held, mark}`（`by`
+仅在它说一个字的地方，`on` 仅用于四步或一步 步骤，`why` 仅在`says` 为null的情况下，`held`
+仅在保存的地方，`mark` 仅在标记处）； 打印摘要的 `cycle.cut_witness` 记录
+`{cut, says, by, held, mark}`（每个都存在）。 `by` 是 `["screen", "feet"]` 或 `["order"]`，从来没有
+的地方； `lines.screen.says` 和 `lines.feet.says` 是身体的字，在两个方面都是一样的，其中
+`by` 是 `["screen", "feet"]`， 身体的读数，它所在的位置是 `["order"]`； `lines.*.bob`，
+`lines.*.on` 和`on` 携带`top_line` 的线。 记录脚的 `bob` 和 `on`
+记录 `over` 的行（`reach` 或 `sole`）。 记录中没有键告诉
+错误的右键。
 
-**What crossings cannot see**: a hold the step range absorbs (a 13-frame step held to 17), a still run of
-the feet together inside the clip as long as a pass, and a wobble that reaches the reading's sides at a
-step's beat read as steps; a narrow step that opens the feet only just past the reading's threshold reads
-at that threshold. Where a pass is hidden behind the other foot, or where the view is given and is not
-`side`, the cycles reading (`local_cycle.read_cycles`) sees whether the crossings mark cycles: where the
-clip repeats one interval on as near as two on, the crossings mark cycles only where the body's top line
-rises and falls twice an interval of the body's own (against its lowest row and upper body) unless the
-view's foot cue says `"steps"`; where they mark cycles, the reading cuts one cycle as two steps. What it
-still cannot tell: a side walk with brief passes whose two steps are one silhouette is not asked, because
-from the side the legs a step on are one silhouette, as near as a cycle on, and the picture cannot tell; a
-clip with no view and brief passes is not asked, so a front diagonal whose near foot steps out apart is then
-cut two cycles, so give `--view`; a walk whose feet do meet once a cycle but no line of whose body, its top
-line or its first solid row, rises and falls twice an interval of the body's own on the screen and over its
-feet (a body held still, a figure carried up and down whole, a picture moved with the body so that less than
-`BOB_OWN` of the rise is left against its lowest row, a line on a beat of its own over a lowest row that
-does the rising and falling (`beat` under `BOB_OWN` times `less_lowest`), a picture zoomed with the body so
-that the rows down the middle of the body fit a zoom as well as they fit standing (`ratio` under
-`BOB_RIGID`), or zoomed with it so that, where those rows do not tell, taking out, band by band, as much of
-the zoom as each band's width reads, whatever its turn, leaves too little of the rise (`less_bands` under
-the largest of `BOB_OWN` times `beat`, the floor, and `BOB_SCALE` times `less_lowest`), a walk with no band
-of the upper body that a zoom as far as the rise would move a pixel or more (`BAND_FLOOR`), as for a body
-rising and falling so little, or one narrowing from a point at its top all the way down (a cone), a walk
-with any such band moving on the beat where the rows down the middle of its body do not tell, as where its
-arms swing past its sides and those rows are not read or a zoom as far as the rise moves them under
-`STRIP_FLOOR` (one such band is enough; where they read a body rising whole, the bands hold nothing), a
-line that says so in one place only, as a head rising twice in one step does on the screen and not over the
-feet, or a tail that takes the top line off the head while the first solid row says so only on the screen,
-a run whose feet leave the ground so far with the body that too little of the
-rise is its own, feet at the frame's last row, or a top line that a part held over the head moves on a beat
-of its own) has its crossings left on steps: cut two cycles long, with the warning, and `video-set` leaves
-it out of the cycle alignment (`video-cycle-align` run on its own stops on it); a picture zoomed on the beat
-with every band seen drawn against the zoom, so that each band holds still on the screen, and the rows down
-its middle as good as plain to the zoom, is read as the body's own: its band widths are those of an upper
-body rising whole on its legs (measured on one such drawing, every band within 0.78 px of such a body); and
-a walk whose crossings are its steps, whose legs are drawn alike so its picture repeats a step on, and whose
-line rises and falls twice a step on the screen and over its feet (a body rising and falling twice a step
-on its own legs) would still be read as cycles (the witness rests on a body rising and falling once a step,
-and nothing that reads no leg tells the two apart); a part over the head on a beat twice the step's says so
-on the screen alone, the shape of a head rising twice in one step, and is held. What stays held and named:
-a walk whose rows down its middle fit a zoom as well as they fit standing; a walk whose top line a tail
-takes and whose first solid row says so only on the screen, the shape of a head rising twice in one step; a
-walk whose body rises and falls once in the cut; a cut whose line over the feet does not read twice the
-cut; a search's cut kept where no two-step cut closes. A walk whose body rises and falls once a cycle (a
-limp) and a legless body bouncing once in its cut are held and named even where the cut is a whole cycle,
-and a walk carried up and down whole, feet and all, with no rise of its own, is held.
-`video-cycle-align --cycles <loop>=1` settles a held loop that is one cycle. The witness never lengthens or
-shortens a cut.
-Four-legged gaits are read as one foot band (`legs.strike_signals`), as before.
+**横穿看不到的东西**：a 保持步进范围吸收（13 帧步长保持 17），静止运行
+双脚在夹子内合在一起，只要一遍就能到达读数侧面的摆动，
+步拍的节拍显示为步数； 一个狭窄的步骤，只在刚过读数阈值的情况下打开脚，在该阈值处读取
+。 如果一个通道隐藏在另一只脚后面，或者在视图被给出而不是
+`side` 的情况下，循环读数 (`local_cycle.read_cycles`) 查看交叉点是否循环：
+夹子在近两点上重复一个间隔，交叉标记仅在人体的顶线
+上升和下降的情况下循环两次（相对于其最低行和上方） 身体）除非
+视图的脚提示 `"steps"`； 在它们标记循环的地方，读数将一个周期削减为两个步骤。 什么它
+仍然无法分辨：没有要求两步是剪影的小道的人行道，因为
+从腿一侧的腿上一步是一个轮廓，就像一个循环一样，图片无法分辨； 没有要求看不到和简短通行证的
+夹子，因此前对角线的近距离分开是
+切割两个周期，因此给出 `--view`； 一个行走的脚在一个循环中，但没有身体的线，它的顶部
+线或它的第一行，在屏幕上和屏幕上的间隔上升和下降两次，在屏幕上和
+脚上（一个身体 尽管如此，一个数字上下移动，一幅画面随身体移动，因此小于
+`BOB_OWN` 的上升与其最低行相对，在最低行上的一条线上的一个线条
+上升和下降（`beat` 下 `BOB_OWN` 次 `less_lowest`)，一张用身体缩放的图片
+那些行 身体中部下方适合站立的变焦（`ratio`，
+`BOB_RIGID`），或者用它缩放，以至于这些行不分辨，取出，逐个带， 由于
+的变焦与每个波段的宽度显示的缩放，无论其轮流，都太少了（`less_bands` 在
+下是 `BOB_OWN` 的最大时间 `beat`、楼层和`BOB_SCALE` 次 `less_lowest`），无带
+放大到上升会移动像素或更多的上半身（`BAND_FLOOR`），至于身体
+上升和下降如此之少，或从其顶部的点处缩小一个点 向下（锥形），一个步行
+，任何这样的乐队在其身体中间的行移动的位置上没有分辨，因为它的
+手臂摆动过它的两侧并且这些行没有被读取或变焦 至于上升使他们在
+`STRIP_FLOOR`（一个这样的带就够了；他们读到一个身体上升，乐队什么都没有），一个
+线，只在一个地方说，就像一个头在一个步骤上上升了两次 屏幕而不是在
+脚上，或者将顶部线从头部上取下的尾部，而第一排仅在屏幕上显示，
+一个跑步，它的脚离地面的身体太少了
+上升是它自己的，脚在框架的最后一排，或者一个顶线，它自己在一个节拍上移动的顶线
+）有它的交叉点在台阶上留下：切两个周期长，与 警告，`video-set` 将
+排除在循环对齐之外（`video-cycle-align` 在其上运行自行停止）； 一张图片放大了节拍
+，每个带都与变焦相映成趣，因此每个波段都保持在屏幕上，并且在
+的中间行与变焦一样好，被读作身体自己的： 带宽是上部
+身体的腿部整体上升的宽度（在这样的图纸上测量，0.78 PX 内的每个带都在这样的图纸上）； 和
+一个步行是它的台阶，它的腿被绘制，所以它的画面重复了一步，它的
+线在屏幕上上升和下降两次（身体在自己的腿上上升和下降两次
+）仍将被解读为循环（见证人靠在一个身体上上升和下降一次 步骤，
+和没有任何内容不显示腿的内容将两者分开）； 一个节拍上的一个部分在一个节拍上说，所以
+单独在屏幕上，一个头部的形状一步一步地上升，并被保持。 保持和命名的东西：
+一个行走，它的中间行适合变焦和适合站立； 一个行走，其顶线
+占据，其第一行仅在屏幕上显示，头部的形状在一步中上升了两次； 一个
+步行，它的身体在切口中起伏一次； 脚上的线没有读出
+切割的两倍； 搜索的削减保持在没有两步切割关闭的地方。 一个人的身体在一个周期中起伏一次（
+跛行）和一个无腿的身体在剪辑中弹跳的步行，即使在整个周期的切割中，也被命名为
+和一个上下行走 整个，脚和所有，没有它自己的上升，被持有。
+`video-cycle-align --cycles <loop>=1` 解决一个循环的保持回路。 证人从不延长或
+缩短切口。
+四足步态像以前一样被读作一英尺带（`legs.strike_signals`）。
 
-### The step gate: every step between drawings, and a fixed cut's count
+<a name="the-step-gate-every-step-between-drawings-and-a-fixed-cuts-count"></a>
+### 步进门：图纸和固定切割计数之间的每一步
 
-On every walk or run loop that plays round (not a single play cut), after the seam gate passes, the strip cells are read between their drawings: a loop drawn on twos or threes shows each drawing for two or three frames (`repair.flow_drawings` finds them), so read frame by frame it steps nothing and then two or three steps at each drawing, making its largest step two or three times its mean even when playing evenly. Each drawing first cell is read on analysis features the seam gate reads (`loop._small_features`), taking the step from each drawing to the next and from the last drawing into the first across the wrap. The largest of these steps, wrap included, over the mean of the others must be at most `STEP_RATIO_MAX` (2.5) (`loop.drawing_steps`). Because a pixel of jitter can look large against a tiny mean step, a step over 2.5 is exempt from the bound when it is a pixel's jitter (`loop.step_jitter`): the move that aligns its drawing with the previous drawing while producing the least coverage difference (`stop.register`, read on alpha so colour has no effect) is at most `STEP_JITTER_PX` (1.5) pixels of the frames as filmed. Each such pixel is the strip's `scale` in cell pixels, and the allowed move is never less than one cell pixel. With that move taken back, the step must also be within 2.5 of the mean. The gate holds the largest step that is not a pixel's jitter to the bound. On synthetic frames, a walk going away from the camera has a step where the feet rise a whole crop row that measures 2.5 to 3.6 times the mean as drawn, black or grey. Its move is one pixel, the step taken back is at most 1.3 times the mean, and the loop passes. A frame of a walk cut 400 px tall moved 2 px and back moves 6 cell pixels, or 2.0 pixels of the frames as filmed, and fails in every colour. Measured instead as a mean RGBA difference, that jump reads 0.057 in colour, 0.025 in a grey near the backdrop and 0.021 in black. Past the bound, the loop fails with `video-loop: loop step ratio <ratio> exceeds 2.5 (<kind> length <L> frames from <start>, into frame <frame>, read between its <n> drawings); the loop jumps inside — regenerate the clip`. Where jump repair says why the step jumps, the line says it before ` — regenerate the clip`: `: frame <frame> lies off the walk's flow, and the jump repair's frame there was refused (<faults>), so it plays as filmed`, or `: frame <frame> lies off the walk's flow, and no group of up to 2 drawings brings it back`. The report records `step_gate` on every walk or run loop, passed or failed: `read` (`drawings`), `drawings`, `hold`, `mean_step`, `largest_ratio`, `largest_from` and `largest_into` (the cut frames from and into which the largest step that is not a pixel's jitter runs, each the first frame of its drawing), `wrap_ratio`, `max` (the bound used), `jitter` for steps over 2.5 that are a pixel's jitter (each step's `from` and `into` frames, its `ratio`, its `move` in cell pixels and `ratio_moved_back`, with the larger first), `lifted`, and `kept` when a lifted gate kept a loop over 2.5; a loop with fewer than three drawings records `skipped` instead.
+在每个行走或跑动循环（不是单次切割）之后，在接缝门通过后，在它们的图纸之间读取条带单元格：一个三张或三张的循环显示了两到三帧的每幅图（`repair.flow_drawings` 找到它们），因此阅读帧 框架它什么都没有，然后在每幅画上有两到三步，即使在均匀的情况下，它最大的步数也达到了两到三倍的平均值。 每个绘图的第一个单元格被读取分析特征 缝门读取的特征 (`loop._small_features`)，从每个图纸到下一个图纸的步骤，从最后一个绘图到第一个跨包裹的步骤。 这些步骤中最大的一个，超过其他的平均值必须是最多 `STEP_RATIO_MAX` (2.5) (`loop.drawing_steps`)。 因为抖动的像素可以在一个小的平均步长的情况下看起来很大，所以当它是一个像素的抖动时，超过 2.5 的一步可以免于界限（`loop.step_jitter`）：在生成图像时将绘图与上图对齐的移动 最小覆盖差异（`stop.register`，读取alpha，因此颜色没有效果）最多是`STEP_JITTER_PX`（1.5）的帧像素。 每个这样的像素是条带的 `scale` 单元像素，允许的移动永远不会小于一个单元像素。 随着这一举动，该步骤也必须在 2.5 的平均值范围内。 门持有最大的阶梯，不是像素的抖动到边界。 在合成框架上，从相机走开的步行有一个台阶，脚抬起一整排，测量 2.5 到 3.6 乘以平均绘制的、黑色或灰色的。 它的移动是一个像素，退回的步骤最多是 1.3 乘以平均值，并且循环通过。 一帧行走切割 400 像素高移动 2 像素，后移动 6 个单元像素，或拍摄时的帧中的 2.0 像素，并且在每种颜色中都失败了。 取而代之的是平均 RGBA 差值，该跳跃的颜色为 0.057，0.025 以灰色为背景，0.021 为黑色。 超出绑定，循环失败，`video-loop: loop step ratio <ratio> exceeds 2.5 (<kind> length <L> frames from <start>, into frame <frame>, read between its <n> drawings); the loop jumps inside — regenerate the clip`。 跳跃修复说明为什么跳跃的地方跳跃，线路在` — regenerate the clip`之前说：`: frame <frame> lies off the walk's flow, and the jump repair's frame there was refused (<faults>), so it plays as filmed`，或`: frame <frame> lies off the walk's flow, and no group of up to 2 drawings brings it back`。 该报告在每次行走或运行循环上记录 `step_gate`：`read` (`drawings`)、`drawings`、`hold`、 `mean_step`、`largest_ratio`、`largest_from`和`largest_into`（非像素抖动的最大步进的切割帧，每个第一帧 其绘图），`wrap_ratio`，`max`（使用的绑定），`jitter` 用于作为像素抖动的 2.5 的步长 `from` 和 `into` 帧，其 `ratio`，其单元像素中的 `move` 和 `ratio_moved_back`，具有较大的第一）， `lifted` 和 `kept` 升降闸门保持环上 2.5 的环路； 少于三张图纸的循环记录了 `skipped`。
 
-`--cycle fixed --start S --length L` of a walk or run now reads clip foot crossings (`crossings.read`) and judges the cut (`Reading.judge`), as `--anchor motion-auto` already does for the cut it takes. The report records this as `cycle.step_count` (the reading record, `chosen_by: caller`, and `cut` with `verdict`, `code`, `k`, `phase`, `ring`). A walk loops on two steps; a cut whose crossings count an odd number of steps (one, three) swaps legs at the wrap however close frames look, failing with `video-loop: loop step count refutes the fixed cut <start>/<L> — the clip's crossings count one step, each seen where a walk loops on two, and an odd count swaps the legs at the wrap; cut it again two steps long (about <2 steps> frames)`. An even count of four steps is not refused. The fixed cut's count reads the same cycles reading (`fixed_count`, with the view), so a cut one interval long where the crossings mark cycles counts two steps and is not refused. A fixed cut gets no `steps` field and leaves its strip unchanged.
+`--cycle fixed --start S --length L` 的步行或跑步现在读取夹脚交叉点 (`crossings.read`) 并判断切割 (`Reading.judge`)，就像 `--anchor motion-auto` 已经完成的切割一样。 该报告将其记录为 `cycle.step_count`（读取记录，`chosen_by: caller` 和 `cut` 与 `verdict`，`code`， `k`、`phase`、`ring`）。 步行循环两步； 一个切口，其交叉点数奇数的步骤（一，三个）在包裹看起来更近的框架下交换腿，失败了 `video-loop: loop step count refutes the fixed cut <start>/<L> — the clip's crossings count one step, each seen where a walk loops on two, and an odd count swaps the legs at the wrap; cut it again two steps long (about <2 steps> frames)`。 不拒绝一个偶数计数的四步。 固定切割的计数读取相同的循环读数（`fixed_count`，与视图），因此一个切割的间隔长，交叉标记周期计数两步而不被拒绝。 固定的切割没有 `steps` 字段，并保持其条带不变。
 
-The step gate stands where the seam gate does. Its bound is the larger of 2.5 and `--seam-max`. Setting `--seam-max` past 2.5 lifts it with the seam: every step bound is then `--seam-max`, a loop whose largest step is over 2.5 is kept with the warning line `video-loop: warning: the loop's largest step between drawings is <ratio>x their mean (into frame <frame>), over 2.5: it jumps inside — kept, as --seam-max <seam-max> lifts the step gate` (and `step_gate.kept`, `step_gate.lifted: true`), and a fixed cut counted an odd number of steps is kept with `video-loop: warning: the clip's crossings count the fixed cut <start>/<L> one step, each seen: a walk loops on two steps, and an odd count swaps the legs at the wrap — kept, as --seam-max <seam-max> lifts the step gate` (and `cycle.step_count.lifted`, which records `seam_max`). A forced delivery with `--seam-max 1000` therefore passes as before, with these lines.
+步进门站在接缝门所在的位置。 它的边界是 2.5 和 `--seam-max` 中较大的一个。 设置 `--seam-max` 经过 2.5 将其提升为接缝：然后每步绑定 `--seam-max`，最大步长超过 2.5 的环路与警告线保持一致 `video-loop: warning: the loop's largest step between drawings is <ratio>x their mean (into frame <frame>), over 2.5: it jumps inside — kept, as --seam-max <seam-max> lifts the step gate`（和`step_gate.kept`，`step_gate.lifted: true`）和固定切割计数的奇数步保持与`video-loop: warning: the clip's crossings count the fixed cut <start>/<L> one step, each seen: a walk loops on two steps, and an odd count swaps the legs at the wrap — kept, as --seam-max <seam-max> lifts the step gate`（以及`cycle.step_count.lifted`， 记录 `seam_max`)。 因此，使用 `--seam-max 1000` 的强制传递与这些线路一样通过。
 
-The seam gate failure line keeps its first words up to `the cycle does not close — `. Where warning lines name a part on a beat of its own (an `--anchor motion-auto` cut two steps long by clip crossings whose wrap the gate refuses while asking for an overlapped wrap, or a step count warning that no two step cut joins the walk within its phase), the rest of the line says so instead of `regenerate with a complete return to the starting pose`, for example: `video-loop: loop seam ratio <ratio> exceeds 2.0 (periodic length <L> frames from <start>); the cycle does not close — the cut covers two steps by the clip's crossings, and a part on a beat of its own (a tail, a held prop) closes on no cut of two steps: the overlapped wrap was not made (turned off (--overlap-wrap off)) — regenerate with that part moving on the walk's beat`. The middle part names what became of the overlapped wrap: not made (and why, as `wrap_overlap.skipped` says), RIFE not installed, refused (each run reasons, as warning lines give them), or made and still not closing. Elsewhere the line is as before. Every refusal by one of these three readings records `seam_refusal` in the report: `{"reading": "wrap", "ratio", "max", "reason": "own-beat" or null, "overlap_wrap": "made" | "skipped" | "rife not installed" | "refused" | null}`, `{"reading": "steps", "ratio", "max", "into", "reason": "repair-refused" | "unfixed" | null, "frames", "refused"}` (the last two where a reason was found), and `{"reading": "count", "cut", "verdict", "k", "why", "two_steps"}`.
+缝栅失效线将其首字保持在 `the cycle does not close — `。 警告线在自己的节拍上命名一个部分（一个`--anchor motion-auto`通过夹子在要求重叠包裹时拒绝的夹子交叉切割两步，或者一个步数警告，没有两步切割连接其相位内的行走。 因此，代替 `regenerate with a complete return to the starting pose`，例如：`video-loop: loop seam ratio <ratio> exceeds 2.0 (periodic length <L> frames from <start>); the cycle does not close — the cut covers two steps by the clip's crossings, and a part on a beat of its own (a tail, a held prop) closes on no cut of two steps: the overlapped wrap was not made (turned off (--overlap-wrap off)) — regenerate with that part moving on the walk's beat`。 中间部分命名了重叠包装的内容：未制造（以及为什么，正如 `wrap_overlap.skipped` 所说），Rife 未安装、拒绝（每个运行原因，如警告线给出的原因），或者仍然没有关闭。 在其他地方，这条线和以前一样。 这三个读数之一的拒绝记录了报告中的 `seam_refusal`：`{"reading": "wrap", "ratio", "max", "reason": "own-beat" or null, "overlap_wrap": "made" | "skipped" | "rife not installed" | "refused" | null}`、`{"reading": "steps", "ratio", "max", "into", "reason": "repair-refused" | "unfixed" | null, "frames", "refused"}`（最后两个发现原因）和 `{"reading": "count", "cut", "verdict", "k", "why", "two_steps"}`。
 
-### The step screen — a slow walk cut one step long
+<a name="the-step-screen--a-slow-walk-cut-one-step-long"></a>
+### 步进屏幕 — 慢步切割一步长
 
-The walk window is 0.5 to 1.6 s, and at most half the clip: a cycle has to be seen repeating. A
-slow walk can take longer than that a cycle, and then its cycle is outside the window. Where the legs are drawn alike, one step on they are back in place with near and far
-swapped, so the search finds the step as the repeat and cuts it. The loop walks on one leg: its arms
-— and anything they hold — jump at the wrap, a set aligned with it plays one step where the other
-directions play two, and nothing said so: the two-cycle screen looks only below the cut ("The
-fundamental period", [video pipeline](video-pipeline.md) section 4), and the gait fallback's longer
-window runs only when the first search finds nothing.
+步行窗口是 0.5 到 1.6 S，最多有一半的剪辑：一个周期必须是 看到重复。
+慢步可能需要比一个循环更长的时间，然后它的循环就在窗外。 腿部相同的地方，一步就回到原位与近和远的
+交换了，因此搜索找到重复的步骤并将其剪切。 环行在一条腿上行走：它的手臂
+- 以及它们所持有的任何东西 - 跳到包裹处，与它对齐的套装在另一个
+方向播放两个步骤中发挥了作用，但没有任何说明：两个周期的屏幕看起来 仅低于切割（“
+基本周期”，[VIDEO Pipeline](video-pipeline.md) 节 4），以及步态后备的较长
+窗口仅在第一次搜索找不到时才会运行。
 
-Where the clip shows its steps the count above settles it, and a walk slower than the window is cut two
-steps long. Where it does not (the feet hidden, a lean that does not turn over),
-`--anchor motion-auto` screens the cut it takes the other way, over the whole clip rather than the
+其中剪辑显示其步数 上面的计数使它安定下来，并且比窗户慢的步行速度被切割了两个
+步长。 哪里没有（隐藏的脚，不翻身的瘦子），
+`--anchor motion-auto` 屏蔽它采取的另一个方式，在整个剪辑而不是
 window (`cycle.step_screen`, `period.step_screen`):
 
-| Field | What |
+| 场 | |
 |---|---|
-| `lag` | within 3 frames of twice the cut (`searched`), the lag whose mean distance over the clip is least (at least 4 frame pairs) |
-| `pairs`, `ratio` | over every frame with both lags in the clip, the distance `lag` on over the distance one cut on |
-| `depth` | how far `lag` dips under the clip's lag profile from half the cut up |
-| `coverage` | (n − `lag`) / `lag`: how much of a second cycle the clip holds past one of that length |
-| `leg_peaks` | the step signal's peaks over the cut (`legs.step_signal`, read as a ring) — a record only, never decided by |
-| `suspect`, `why` | a repeat at `lag` (`depth` at least 0.15, `periodicity_min`) that is better than at the cut (`ratio` at most **0.85**, `period.STEP_RATIO_MAX`) |
+| `lag` | 在剪辑的 3 帧内 (`searched`)，在剪辑上的平均距离最小（至少 4 帧对）的滞后（至少 4 帧对） |
+| `pairs`, `ratio` | 在剪辑中有两个滞后的每一帧上，距离 `lag` ON 远距离切入 |
+| `depth` | 多远 `lag` 下滑到夹子的滞后曲线下的一半 |
+| `coverage` | (n − `lag`) / `lag`: 剪辑在该长度中的长度超过一个长度 |
+| `leg_peaks` | 切割时的阶跃信号峰值（`legs.step_signal`，读作环） — 仅记录，从未决定 |
+| `suspect`, `why` | A 重复 `lag`（`depth` 至少 0.15，`periodicity_min`） 比切割更好（`ratio` 最多） **0.85**, `period.STEP_RATIO_MAX`) |
 
-A true cycle repeats about as well a cycle on as at its own length (its drift makes the longer lag a
-little worse: `ratio` 1.0 and up); a step repeats better two cut lengths on, where the arms come
-back too. **Nothing is cut on it.** Pixels cannot tell a step from a cycle on a frame count that is
-not whole — a cycle of 23.5 frames cut at 24 repeats better at 47, being whole there — so the screen
-only names the cut, and the count comes from whoever looks at the loop (how often each foot lands:
-by eye, or a vision call). Its images, `strip.json`, warnings and stderr are what they were without
-it; the report's `cycle`, and the summary `video-loop` prints, gain `step_screen`. A twice-the-cut
-lag past the clip (fewer than 4 pairs) is not read: `lag` null, not a suspect. A cut under the gait
-floor is the exception: it is one step by its length, and the clip is asked whether it holds two about
-the doubled cut's wrap, on the frames as filmed — not over the whole clip — and cut two lengths long
-where it does ([video pipeline](video-pipeline.md) section 4, "A cut under the gait floor"). The synthetic walker
-of `tests/video/test_one_step_cut.py` — a 42-frame cycle, legs drawn alike and arms shaded apart, 73
-frames, its feet read as unseen — is cut at 21 (`ratio` 0.48, a suspect); the same drawing on a
-25-frame cycle is cut at 25 (`ratio` 1.53), and on 23.5 frames at 24 (`ratio` 0.66: a suspect that is a
-cycle), each written exactly as with no screen at all. With its feet read, the 42-frame walker is cut
-two steps long, 42 frames, on the count.
+真实循环重复 与其自身的长度一样（它的漂移使
+的较长滞后稍微差一点：`ratio` 1.0 及以上）； 一个步骤重复更好地重复两个切割长度，手臂来了
+也回来了。 **NOTHING 被切割。** 像素无法从一个帧数上分出一个步骤，即
+不是完整的——23.5 帧的周期 在47处剪切24时重复效果更好-因此屏幕
+仅命名切割，并且计数来自查看循环的人（每只脚着陆的频率：
+打电话）。 它的图像，`strip.json`，警告和 stderr 是没有
+的它们； 报告的 `cycle` 和 `video-loop` 打印的摘要，增益 `step_screen`。 不读剪辑的两倍切割的
+滞后（少于 4 对）的内容：`lag` null，不是可疑的。 步态
+地板下的切口是例外：它是一步的长度，并询问夹子是否容纳两个关于
+双层剪裁的包裹，在拍摄的框架上——而不是在整个夹子上—— 并在它所在的地方切割两条长的
+它在哪里（[视频管道](video-pipeline.md) 第 4 节，“步态地板下的切割”）。 合成步行者
+的 `tests/video/test_one_step_cut.py` — 42 帧周期，双腿绘制，手臂分开，73
+框架，其脚读为看不见 — 21（`ratio` 0.48，嫌疑人）；
+25 帧周期在 25 （`ratio` 1.53），并在 23.5 24帧（`ratio` 0.66：嫌疑人是
+循环），每个都完全写成没有屏幕。 读完它的脚，42帧的步行者被切割
+两步长，42帧，计数。
 
-**`video-loop --steps 1|2`** is the count coming back, with `--anchor motion-auto`: how many steps
-the cut it takes without `--steps` holds.
+**`video-loop --steps 1|2`** 是返回的计数，`--anchor motion-auto`：多少步
+在没有 `--steps` 的情况下进行的切割。
 
-- **`--steps 1`**: the cut is one step, so the walk is cut again two of its lengths long. The
-  window is [2L − 1, 2L + 1] for the cut's length L — not bounded by half the clip, but held inside an
-  explicit `--min-len`/`--max-len` (below) — and searched as any window (a repeat seen in the clip, the top band and the held side read again, but
-  no window twice that); among the equivalent cuts the one whose wrap the clip itself plays is taken
-  (`choice: "closure"`: its last frame against the clip's frame before its first, and the step into
-  it, over its playback step), not the earliest. A clip too short to see a window that long repeat is
-  cut all the same — the count stands for the repeat — at the window whose wrap the clip plays
-  (`method: "counted-window-v1"`, `unseen` saying why the search found none). `cycle.steps` is
+- **`--steps 1`**：切割是一级，所以行走又被剪断了两个长度。 那个
+  窗口是 [2l − 1, 2l + 1] 对于剪切的长度 l — 不以剪辑的一半为界限，而是保持在
+  显式 `--min-len`/`--max-len` （下图） - 并搜索为任何窗口（剪辑中的重复，顶部带和保持的边再次读取，但是
+  没有窗口两次）； 在等效的剪裁中，剪辑本身播放的包裹被取出
+  （`choice: "closure"`：它在第一帧之前的最后一帧对剪辑的框架，以及进入
+  它，在它的播放步骤中），不是最早的。 一个太短的剪辑，看不到长重复的窗口
+  切割所有相同的-计数代表重复-在其包裹播放的窗口中
+  （`method: "counted-window-v1"`，`unseen` 说明为什么搜索未找到）。 `cycle.steps` 是
   `{"count": 2, "by": "given", "given": 1, "first_cut": {start, length}, "window": [lo, hi]}`, with
-  `counted_window` beside `window` where an explicit window left only part of [2L − 1, 2L + 1]. A cut
-  under the gait floor that the clip itself gives two steps is cut the same way, one length at a time,
-  and recorded `"by": "two-lengths"` without `given`.
-- **`--steps 2`**: the cut is a cycle already; it is kept, and recorded `{"count": 2, "by":
-  "given", "given": 2}`.
+  `counted_window` 在 `window` 旁边，其中一个明确的窗口只剩下 [2L 的一部分 - 1, 2L + 1]。 剪辑本身给出的两个步骤的步态地板下的一个切割
+  ，一次长度，
+  和记录的`"by": "two-lengths"`没有`given`。
+- **`--steps 2`**：切割已经是一个循环； 它被保存并记录在 `{"count": 2, "by":
+  "给定", "given": 2}`。
 
-Either way `strip.json` says `steps: 2` and the report records `cycle.coverage`, (n − L) / L. A cut
-two steps long whose clip holds under **0.25** of a cycle past it (`loop.COVERAGE_MIN`) is cut and
-warned about, not refused: `the cut is two steps long (42 frames, one cycle) and the clip holds 0.19
-of a cycle past it (under 0.25): its repeat is barely seen — the seam says whether it closes; a
-longer take shows it repeat`. Whether it closes is the seam gate's word, as for any cut. On the
-synthetic walker `--steps 1` cuts 15/42, the arm's wrap 0 where the one-step cut's was 7.6 times
-its largest step inside the loop; at 50 frames the counted window 8/42 (coverage 0.19) is cut and
-warned about.
+任意一种方式 `strip.json` 表示 `steps: 2` 和报告记录 `cycle.coverage`, (n − l) / l. 一个切割
+两步 其剪辑在 **0.25** 下方的一个循环的循环 (`loop.COVERAGE_MIN`) 被切割并
+警告，不拒绝：`切割长两步(42帧，一周期)，剪辑保持0.19
+0.25）：它的重复几乎看不到——接缝说它是否关闭；
+较长的拍摄表明它重复。 是否关闭是接缝门的话，就像任何切口一样。 在
+合成行走 `--steps 1` 切割 15/42 上，臂的包裹 0 其中一步切割是 7.6 次
+环路内最大的一步； 在 50 帧处，计数的窗口 8/42 (coverage 0.19) 被切割并警告
+。
 
-An explicit `--min-len`/`--max-len` window is the window as given too: the half-clip bound holds
-only for the state's default window. v2.35.0 cut it back, so `--min-len 41 --max-len 43` on a
-73-frame clip asked for the window [41, 36] and found no cycle. And it is the window on every path
-that sets a cut's length — the first search, a window two steps long (the held side), the count
-(`--steps 1`), the gait fallback, the one-shot failover — each of which reads its window off one
-place (`loop.CutWindow`) and none of which sets a bound of its own; whatever chose the cut, even
-`--cycle fixed` or `pinned`, a cut outside an explicit bound fails (`CutWindow.hold`, `the cut is …
-frames long (…), outside --max-len N`). A count and a window that leave no length in common are two
-instructions that disagree, and neither is followed: `--steps 1` on a 21-frame step with
-`--max-len 25` fails with `the cut of 21 frames from 18 is one step, so the cycle is 41-43 frames
-long, and --max-len 25 leaves none of that: the count and the window disagree — drop one, or give a
-window that holds the cycle` (the failed report's `cycle.steps`: `counted_window`, `window: null`,
-`refused`). Where they share part of it, that part is read (`--max-len 42`: [41, 42]).
+显式 `--min-len`/`--max-len` 窗口也是给定的：半剪辑绑定仅针对状态的默认窗口保存
+。 v2.35.0 将其削减，因此`--min-len 41 --max-len 43` 在
+73 帧剪辑上要求窗口[41， 36] 没有发现循环。 设置切割长度的是每条路径上的窗口
+— 第一个搜索，一个窗口两步长（保持的一侧），计数
+(`--steps 1`)，步态后备， 一次性故障转移 — 每个都从一个
+位置 (`loop.CutWindow`) 中读取其窗口，并且没有一个设置自己的界限； 无论选择哪个切割，甚至
+`--cycle fixed` 或 `pinned` ，在明确绑定之外的切割都会失败（`CutWindow.hold`，`切割是…
+帧长 (…)，在 --max-len n` 之外。 一个计数和一个没有长度的窗口是两个
+的指令，它们不同意，并且没有遵循： `--steps 1` 在一个21帧的步长中使用
+`--max-len 25` 18. 18 的 21 帧的切割失败是一步，所以循环是 41-43 帧
+长，和 --max-len 25 没有留下任何这些：计数和窗口不同意 - 放弃一个，或者给一个
+保存循环的窗口` (the failed report's `循环步骤`: `counted_window`, `窗口：空
+`refused`)。 在它们共享一部分的地方，该部分被读取（`--max-len 42`：[41，42]）。
 
-- **What it does not see**: a walk whose arms are drawn alike as well — then a step is a cycle in
-  every pixel and `ratio` reads 1; a cut whose twice is past the clip; and a cut on any path but
-  `--anchor motion-auto` (`--steps` needs it). A set loop whose cut's report is not beside it is not
-  screened at the set stage (section 4).
+- ** 什么它不见 **: 一个手臂也一样的行走 - 那么一步是
+  的每个像素和 `ratio` 读取 1； 两次超出剪辑的剪辑； 以及除
+  `--anchor motion-auto` (`--steps` 需要它) 之外的任何路径上的切割。 切割报告不在旁边的设置环路不是
+  在设置阶段筛选的（第 4 节）。
 
-## 4. One cycle for a direction set — `video-cycle-align`, `video-set --align-cycles auto`
+<a name="4-one-cycle-for-a-direction-set--video-cycle-align-video-set---align-cycles-auto"></a>
+## 4. 一个方向集的一个循环 — `video-cycle-align`, `video-set --align-cycles auto`
 
-Each direction of a walk is filmed on its own and comes out its own length (one Lite set:
-16, 19, 21, 25 and 27 frames). A game that turns a character mid-stride wants every direction the
-same number of frames, starting on the same step.
+步行的每个方向都是自行拍摄的，并出来自己的长度（一 精简版：
+16、19、21、25 和 27 帧）。 游戏中转一个角色的游戏希望每个方向都将
+帧数相同，从同一步开始。
 
 ```bash
 sprite-gen video-cycle-align --loop-dir set/front-walk/loop --loop-dir set/side-walk/loop \
@@ -2160,1411 +2180,1422 @@ sprite-gen video-cycle-align --loop-dir set/front-walk/loop --loop-dir set/side-
   [--report set/walk.cycle-align.json]
 ```
 
-- **A loop whose steps are counted is one cycle.** A cut two steps long — taken so a held part
-  closes (section 3, "The held side") or cut again on a count (`video-loop --steps`, "The step
-  screen") — says `steps: 2` in `strip.json`. It returns half way, at its second step, and that
-  return is no second cycle: the suspect it makes is recorded with `status: "steps"` (its `steps`,
-  its `candidates`) and does not stop the set, and the loop is resampled to the set's length like
-  every other. A `--cycles` count given for it is still the last word: `--cycles <loop>=2` takes one
-  half out of it (one step — its `steps` is dropped from `strip.json`), `=1` aligns it as it is.
-- **A loop that may be one step is stopped too.** Nothing in the loop shows it — its next step is not
-  in it — so the screen is the one `video-loop --anchor motion-auto` ran over the whole clip
-  (section 3, "The step screen"). The alignment reads it from the cut's report beside the loop
-  (`align.cut_report`: a `sprite-gen-video-loop-report`, passed, in the loop's directory or the one
-  above it — a `video-set` item keeps it there — whose strip is the loop's and whose cut is the one
-  `strip.json` records in `cycle_drawings`). A loop whose cut was suspected, and whose steps nobody
-  counted, is a suspect the same way (`one_step`: `length`, `lag`, `seconds`, `ratio`, `depth`,
-  `pairs`, `coverage`, `leg_peaks`, `why`, `report`): stopped under `--multi-cycle fail`, aligned and
-  named in the warnings under `warn` (`plays one step where the rest play two, if it is one`). The
-  alignment cannot settle it — the next step is not in the loop: count its steps, and if it is one,
-  cut it again with `video-loop … --steps 1` (the arguments are in its report) and align the set
-  anew; if it is two, `--cycles <loop>=1` aligns it as it is. A loop with no report beside it is not
-  screened this way.
-  In `video-set`, a walk whose cut its cut witness held is left out of the alignment
-  (`cycle-unwitnessed`) before it is screened, and where its step screen suspects one step, its
-  warning gives the same advice (cut it again with `video-loop --steps 1` if it is one).
-  `video-cycle-align` run on its own reads the cut report beside each loop through
-  `align.held_cut(loop_dir, meta_path, meta)` (using `align.cut_report` in the loop's directory or
-  the directory above it, matching the strip metadata). When nothing witnessed the cut whole cycles
-  (`local_cycle.unwitnessed`, reason `cycle-unwitnessed`) or a loop with two strip steps was cut two
-  cycles long (`local_cycle.four_steps`, reason `cycle-four-steps`), `held` records `{reason,
-  report}`. Under `--multi-cycle fail` (the default), the command stops before anything is rewritten,
-  adding "and nothing witnessed some of the cuts whole cycles". A loop counted two steps whose cut is
-  held receives no `steps` status and its return half way is not read as its second step; `settle`
-  offers `--cycles <loop>=1` to align it as one cycle and `--cycles <loop>=2` to take one cycle out
-  of two, and a held loop that may be one step is cut again with `video-loop ... --steps 1`. Under
-  `--multi-cycle warn`, it is aligned and warned that "at the set's length it plays half or twice as
-  fast as the rest, if it is not one cycle" where no return was found, bringing standalone alignment
-  into agreement with `video-set` instead of aligning held loops as one cycle without a word.
-- **Two cycles in one loop are stopped, and counted by whoever looks**: one length for the set is
-  one beat only if every loop holds one cycle. A loop that holds two strides, resampled to the
-  set's length, walks twice as fast as the rest, arms and legs alike — and pixels cannot tell it
-  from a loop of one stride whose two steps look alike ([video pipeline](video-pipeline.md)
-  section 4, "The fundamental period"). So before anything is resampled each loop is screened as a
-  ring (`align.cycle_screen`, the rule `video-loop` records by, `period.verdict`): a half or a
-  third of it that repeats and is no shorter than the state's gait floor makes the loop a
-  **suspect** — whatever its pose, which is recorded as evidence. A run set stops nearly every
-  time. The state is the one `video-loop` writes in
-  `strip.json` (`state`); `--state` gives it for loops cut before.
-  - A set with a suspect is **stopped before anything is rewritten** (`--multi-cycle fail`, the
-    default): the message and the report name each loop, where it returns (frames and seconds),
-    the evidence (`pose`, `steps`), the arguments that settle it, and the command to run once
-    they are counted (`command`: the same alignment with `--cycles <loop>=<1|2>` for each, to
-    fill in). With no vision call to ask, the agent looks at the loop's frames and gives the count. The report is written with
-    `applied: false`, `refused: "cycle-suspects"` and `suspects` (per loop: `dir`, `name`,
-    `length`, `status`, `candidates`, `settle`); `align.CycleSuspects` carries the same list.
-  - **`--cycles <loop>=k`** is the count that comes back (repeatable; `<loop>` is the
-    `--loop-dir`, its strip's name, its directory's name, or for a `video-set` item's `loop`
-    directory the item's name). `1`: it holds one cycle, aligned as it is. `2` or `3`: one cycle is
-    taken out of the loop as filmed (`cycle.source/`) — round(L/k) frames, from the start whose
-    frame one cycle on is the most like it, read as a ring (`align.take_cycle`) — and that is what
-    is resampled; the loop row records `cycles_given` and `cycle_taken` (`from`, `start`,
-    `length`, `exact`, `repeat_over_step`, `seam_ratio`). `video-loop` is not run again, and a
-    later alignment reads the same filmed frames. A count given where the screen found nothing at
-    1/k is still honoured, with a warning.
-  - Nothing else changes how many cycles a loop holds: without `--cycles` every loop is resampled
-    from all its filmed frames.
-  - `--multi-cycle warn` aligns a suspect set as it is, a warning per suspect.
-  - Who counts: a person looking at the loop, or a vision call asked how often each foot lands.
-    A loop counted once is not remembered — the next alignment needs the same `--cycles`.
+- **a 回路的步数为一周期。** 两步多长 — 采取两步长 — 采取
+  关闭（第 3 节，“ 保持侧") 或再次切割 (`video-loop --steps`, "The STEP
+  屏幕") — 表示 `steps: 2` 在 `strip.json` 中。 它返回到一半，在其第二步，并且
+  返回不是第二个周期：它的怀疑是用`status: "steps"`记录的（它的`steps`，
+  `candidates`) 并没有停止集合，并且将循环重新采样到像
+  一样的集合长度。 给出的`--cycles`计数仍然是最后一个字：`--cycles <loop>=2`从中取出一个
+  一半（一步-其`steps`从中删除 `strip.json`), `=1` 将其对齐。
+- **a 循环可能一步也停止了。** 循环中没有显示它——它的下一步不是
+  - 所以屏幕是一步 `video-loop --anchor motion-auto` 运行整个剪辑
+  （第 3 节，“步进屏幕”）。 对齐从循环
+  （`align.cut_report`：一个`sprite-gen-video-loop-report`，在循环目录或上面的一个
+  在它上面——一个 `video-set` 项目将其保留在那里 - 其条带是环的，其切割是一
+  `strip.json` 记录在 `cycle_drawings`)。 怀疑有切割的环，其步骤没有人
+  计数，是一个嫌疑人（`one_step`: `length`, `lag`, `seconds`, `ratio`, `depth`,
+  `pairs`、`coverage`、`leg_peaks`、 `why`, `report`)：在 `--multi-cycle fail` 下停止，对齐和
+  在 `warn` 下的警告中命名 （`plays one step where the rest play two, if it is one`）。
+  对齐无法解决它 - 下一步不在循环中：计算其步骤，如果它是一个，则
+  用 `video-loop … --steps 1` 再次切割它（参数在其报告中）并对齐 重新设置
+  ； 如果是两个，`--cycles <loop>=1` 会将其对齐。 一个没有报告的循环不是
+  以这种方式筛选的。
+  在 `video-set` 中，在筛选前将其切割的见证人保留在对齐中
+  (`cycle-unwitnessed`) 的行走，以及其步进屏幕怀疑的地方 一步，它的
+  警告给出了相同的建议（如果它是 1，则用 `video-loop --steps 1` 再次切割它）。
+  `video-cycle-align` 自行运行通过
+  `align.held_cut(loop_dir, meta_path, meta)` （使用 `align.cut_report` 在循环的目录中或
+  上面的目录，与条带元数据相匹配）。 当没有见证整个周期的切割整个周期
+  （`local_cycle.unwitnessed`，原因 `cycle-unwitnessed`）或带两个带阶的环路被切割两个
+  周期长 （`local_cycle.four_steps`，原因 `cycle-four-steps`），`held` 记录 `{原因，
+  report}`. Under `--multi-cycle fail`（默认），命令在重写之前停止，
+  添加“没有任何东西见证整个周期的削减”。 一个循环计算了两个切割的步骤
+  Holding 没有 `steps` 状态，其返回的中途不被读取为第二步； `settle`
+  提供 `--cycles <loop>=1` 将其对齐为一周期和 `--cycles <loop>=2` 取出一周期
+  两个，并且可能是一步的保持循环被 `video-loop ... --steps 1` 再次切割。 下
+  `--multi-cycle warn`，对齐并警告说“在集合长度上它的播放量是一半或两倍
+  快，如果不是一个循环”，没有找到任何回报，带来独立对齐
+  与 `video-set` 达成一致，而不是将 HELP 循环对齐，没有一个字。
+- ** 一循环中的两个循环停止，并由任何人计算**：集合长度为
+  仅当每个循环都保持一个循环时才一拍。 一个包含两个步幅的循环，重新采样到
+  设置的长度，行走速度是其余部分的两倍，手臂和腿都无法分辨
+  从两步相似的步幅循环（[Video Pipeline](video-pipeline.md)）
+  第 4 节，“基本周期”）。 因此，在重新采样之前，每个循环都被筛选为
+  环（`align.cycle_screen`，规则 `video-loop` 记录，`period.verdict`）：半或 A
+  三分之一的重复和不短于状态的步态使循环 a
+  **suspect** — 无论其姿势如何， 记录为证据。 运行集几乎停止每个
+  时间。 国家是一 `video-loop` 写入
+  `strip.json` (`state`); `--state` 之前给它for循环剪切。
+  - 带嫌疑的一组是 **stopped 任何东西之前是重写的 ** (`--multi-cycle fail`,
+    default）：消息和报表名称每个循环，它返回（帧和秒），
+    证据（`pose`，`steps`），解决它的参数，以及运行一次的命令
+    对它们进行计数（`command`：与 `--cycles <loop>=<1|2>` 的对齐方式相同，与
+    填充相同）。 在没有视觉要求的情况下，代理会查看循环的帧并给出计数。 该报告是用
+    `applied: false`、`refused: "cycle-suspects"` 和 `suspects` 编写的（每个环路：`dir`， `name`、
+    `length`、`status`、`candidates`、`settle`）； `align.CycleSuspects` 携带相同的列表。
+  - **`--cycles <loop>=k`** 是返回的计数（可重复；`<loop>` 是
+    `--loop-dir`，其条的名称，目录的名称，或用于 `video-set` 项目的 `loop`
+    目录 项目名称）。 `1`：它保持一个周期，按原样对齐。 `2` 或 `3`：一周期为
+    拍摄时取出回路 (`cycle.source/`) — 圆形 (L/k) 帧，从一开始的
+    帧最像它，读为环（`align.take_cycle`） - 这就是
+    被重采样的； 循环行记录`cycles_given`和`cycle_taken`（`from`、`start`、
+    `length`、 `exact`、`repeat_over_step`、`seam_ratio`）。 `video-loop` 不再运行，
+    稍后对齐读取相同的拍摄帧。 在
+    1/k 的屏幕上没有找到任何内容的情况下，仍然显示有警告。
+  - 没有其他改变一个循环的周期：没有 `--cycles` 每个循环都从其所有拍摄帧中重新采样
+    。
+  - `--multi-cycle warn` 将可疑的对齐，每个嫌疑人发出警告。
+  - 谁数：看循环的人，或视觉呼叫询问每只脚着陆的频率。
+    一次计数的循环不被记住——下一个对齐需要相同的 `--cycles`。
 
-- **Length**: the median of the set's own lengths (`--length` overrides). The median is the
-  length that needs the fewest made frames across the set; a loop already that long is not
-  resampled — every frame is its own, and only the ghost screen (below) may give one way.
-- **Resample, offset 0**: frame k of a loop of L frames resampled to L* is the source at time
-  k·L/L*, cyclic. A time within 0.03 of a source frame takes that frame as filmed; only a time
-  between two frames is made, by RIFE at that fraction (section 1). An offset of half a frame,
-  which would remake every frame, is not offered (section 2).
-- **Between two source frames** (`--between`): `auto` (default) makes the frame with RIFE,
-  measures it (below) and keeps it unless it has a fault, where the nearer source frame is taken
-  instead and named (the other one beside it where the nearer is a filmed ghost, below); under `auto`
-  a frame given way is kept on the loop's beat (the next bullets), so the nearer source frame is no
-  longer always what is taken; `rife` keeps every made frame and names the faulty ones; `nearest` takes
-  the nearer source frame every time (the other where the nearer is a filmed ghost), so nothing is made
-  and no RIFE is needed, and the motion keeps the filmed frames at up to half a frame off their time
-  (a loop stretched longer shows a frame twice, which the GIF and WebP hold as one frame of twice the
-  delay). Under `nearest` the beat is recorded and not warned. `video-set` passes `--align-between`.
-  `auto` runs RIFE for every frame between two source frames, as `rife` does, and needs it installed the
-  same way.
-- **The beat, read on every aligned loop**: the cycle's source frames (`cycle.source/`, as aligned)
-  are read where the feet are: the lowest `LEG_PATH_BAND` = 0.10 of the box every frame's figure fits
-  in (union of solid pixels, alpha 128 and up). Each 8 x 8 px block (`BLOCK`) holding a part of the
-  figure there (a quarter of its pixels solid in this frame or the next) is looked for in the next
-  frame within 12 px (`SEARCH`), with a small bias toward no shift so a flat block does not wander;
-  the step from frame i to i + 1 is the blocks' mean shift length, in % of the box's height. A block
-  that matches nowhere (mean |RGBA| difference over `MATCH_BAD` = 40 of 255) changed shape, a sole
-  turning, and counts its residual (scaled to px) instead. Read at a scale where the first frame's
-  figure ends at most 410 px down (`READ_HEIGHT`): a cut's frames are drawn about twice a strip's
-  size, so a block and the search reach the same part of the figure as on a strip. A cape or tail
-  held still over the band adds no shift, where a brightness difference would add its whole change.
-  Summed from frame 0 the steps give each source frame a place M(i) on the path, and the cycle its
-  length P = M(n). A frame made at fraction t between source frames i and i + 1 stands at
-  M(i) + t (M(i + 1) - M(i)). A cycle of n source frames resampled to L frames asks frame k for the
-  time k n / L (offset 0); standing there it would be at e_k = M(k n / L). beat = P / L. For every
-  gap k to k + 1 (the last to the first): jolt_k = ((p_(k+1) - p_k) mod P - (e_(k+1) - e_k) mod P) /
-  beat, in beats, where p_k is where frame k actually stands. It measures how much more (or less) the
-  legs move from frame k to k + 1 than the even resample would move them. `BEAT_JOLT` = 0.25 beat: a
-  jolt of 0.25 or more (absolute) is a broken beat, a skip into a frame and a halt out of it (or the
-  other way). Why 0.25: an aligned frame may then move the legs into it or out of it by up to a quarter
-  of a beat more than its own time would, so two even gaps beside it stay within 5 to 3 of each other.
-  For example, a cut drawn on threes resampled so a frame falls half way between two drawings leaves
-  the nearer source frame as the next drawing, two thirds of a beat early, a jolt of 0.67. Recorded on
-  every aligned loop as `cycle_align.beat` in `strip.json` and in the report row's `beat`, as frames of
-  the turned loop: `jolt` (largest, 3 decimals), `gap` ([k, k + 1] where it is), `over` (every gap at
-  `BEAT_JOLT` or more), `jolts` (every gap's), `limit` (0.25), `band` (0.1), and `path`. `path` is
-  `read`; or `on-time` where every frame stands at its own time (jolt 0, the legs not read at all, no
-  cost); or `unread` (with `why`) where the legs do not move on the band (a path of no length has no
-  beat; the frames given way are then left as before). Only what the alignment moved off its time
-  counts: the cut's own rhythm does not, so drawings held two or three frames or one step quicker than
-  the next give every jolt 0 when every frame is at its own time. Under `--between nearest` the beat is
-  recorded, not warned, and under `rife` every made frame is at its own time.
-- **A frame given way, kept on the beat** (`--between auto`): a loop whose frames given way keep the
-  beat, and a loop with no frame given way, is delivered byte for byte as before (strip, GIF, WebP,
-  every cycle frame; only its `beat` record and, where its `--view` is back or back_diagonal, its
-  `same_foot` record are new). Otherwise the loop is kept on the beat in this order:
-  - 1. The loop as before (every frame with a fault given way to the nearer source frame, or to the
-    other frame beside its time where the nearer is a filmed ghost) is read for its beat. Where no
-    gap jolts `BEAT_JOLT` = 0.25 beat or more, it is delivered as before, byte for byte (strip, GIF,
-    WebP, every cycle frame; gaining the `beat` record and, where its `--view` is back or
-    back_diagonal, the `same_foot` record).
-  - 2. Otherwise the frames given way are taken in runs of neighbouring frames (a run across the last
-    frame and the first is one run). Each frame of a run has these choices: the nearer source frame as
-    before; or the same two source frames made again at another fraction from `align.RETIME_T` = 0.15,
-    0.20, ... 0.85 (step 0.05; the frame's own fraction is not made again), tried nearest its own
-    fraction first, kept only where the frame made has no fault (the same readings and `faults()` as
-    every made frame) and stands within `BEAT_JOLT` = 0.25 beat of its own time on the leg path
-    (fractions further off are not made at all). Over the run, the engine takes the choice that keeps
-    every gap from the frame before the run to the frame after it under `BEAT_JOLT`: the fewest
-    frames made again, then those nearest their own fractions. Why the run and not each frame: two
-    frames side by side each made again nearest its own fraction can each stand within `BEAT_JOLT` of
-    its time and still jolt the gap between them past it. For example, one frame made again an eighth
-    of a beat late (+0.125) and the next a fifth early (-0.2) jolt the gap between them -0.325, over
-    the limit; the first made at another clean fraction instead (-0.175) keeps every gap under it.
-    So the gaps are judged with the same definition over the choice, and the whole loop's beat is
-    read again after it.
-  - 3. A run no such choice keeps has its jolt spread over the frames beside it (`align._widen`,
-    widths `align.WIDEN` = 2, then 3, frames on each side). The frames beside it must all stand at
-    their own time and not be given way. The run takes, of the same choices (the nearer source frame
-    however far off its time, or a fraction made again), the one whose largest jolt is least: inside
-    the run, and the jolt from the frame width + 1 away on each side shared evenly over the width
-    frames between. Each frame beside the run is moved off its own time by its share (a third and a
-    sixth of the run's offset at width 2), to the time nearest its own where the leg path puts that
-    place, and made there by RIFE (or taken where that time falls within 0.03 of a source frame). It
-    is refused where that least jolt is `BEAT_JOLT` = 0.25 beat or more, a frame beside it would be a
-    filmed ghost or is made with a fault, or the loop it leaves still jolts `BEAT_JOLT` or more
-    anywhere between the two frames held. Why two or three frames and not one: moving one frame each
-    side halves the jolt at best and moves that frame far toward the hard pair, where RIFE often loses
-    its outline; two or three share it in smaller steps. For example, a frame whose pair breaks at
-    every fraction within `BEAT_JOLT`, the nearer source frame half a beat late: two frames each side
-    moved a third and a sixth of a beat late: every gap jolts a sixth of a beat. Recorded as
-    `beat.widened`: each `run`, its `width`, and the frames `moved` (`at`, `off` in beats, and the
-    source frame or the pair and fraction it now comes from). A moved frame's `smear` row is
-    `method: "moved"` with `moved` (its new source or pair and fraction, its off, the new frame's
-    measures); it counts in `made_at` when made.
-  - 4. A run no choice keeps stays on the nearer source frame and is named: `beat.named` lists it
-    (frames of the turned loop). Under `--between auto`, where the loop's beat still has gaps at
-    `BEAT_JOLT` or more after the alignment kept what it could, `retake` carries the reason
-    `broken-beat` (details `broken_beat`: `jolt`, `gap`, `over`, `named` for the frames that kept
-    the nearer source frame, `remedy` "recut-or-retake"; limit `beat_jolt`); under `--between nearest`
-    a broken beat is recorded in `beat` but is no reason (that choice takes the nearer frame on
-    purpose). Each reason has one warning line, which replaces the earlier separate beat and same-foot
-    lines: "<loop>: cut it again or film this direction again (broken-beat): its beat breaks, the legs
-    jolt ...", giving the largest jolt, between which frames, every gap over, the frames that took
-    the nearer source frame, and the remedy (another cut may land its times on frames RIFE can make;
-    a new take may not need them made). The report's `retake` list carries these loops like the others;
-    so a loop drawn every frame whose replaced frames break the beat is now named (`broken-beat`),
-    where before only held loops and kept filmed ghosts were.
-  Report fields: a frame made again has `smear` `method: "retimed"` (beside `rife` kept and
-  `nearest` given way), keeps its first frame's measures and `faults` (why it was given way), and
-  gains `retimed`: `t` (the fraction it was made at), `from_t` (its own), `off` (how far off its
-  time, beats), the new frame's every measure, `faults: []`, `look`. Every frame given way in a loop
-  whose beat broke gains `retime`: `between` (its pair of source frames), `tried` (each fraction made
-  again, its `off`, its `faults`), `off_nearest` (the nearer source frame's off its time). It counts
-  in `made_at` and `made_by_rife`, not `nearest_at` or `replaced`; the report's new `retimed` counts
-  such frames over the set. `beat.retimed` lists them per loop. A warning line for it says RIFE's
-  frame at its own fraction had these faults, "so the same two source frames were made again at <t>,
-  the legs <off> of a beat off its time, where the nearer source frame broke the beat
+- **LENGTH**：集合自身长度的中位数（`--length` 覆盖）。 中位数是
+  长度，它需要整个集合中最少的帧； 一个已经很长的循环不是
+  重新采样的——每一帧都是自己的，只有幽灵屏幕（下面）可能会给出一种方式。
+- **RESAMPLE，偏移0**：重采样到L*的L帧的回路的帧K
+  K·L/L*，循环。 源帧的 0.03 内的时间采用该帧拍摄； 仅在该分数处通过 RIFE 制作了两帧之间的
+  时间（第 1 节）。 不提供半帧的偏移量
+  将重构每一帧，不提供（第 2 节）。
+- **BETWEEN 两个源帧** (`--between`)：`auto`（默认）使帧与RIFE，
+  测量它（下图）并保留它，除非它有故障，取而代之的是
+  并命名（它旁边的另一个是拍摄的幽灵，下面是一个拍摄的幽灵）； 在 `auto`
+  下，给定的帧保持在循环的节拍（下一个项目符号），因此较近的源帧没有
+  更长的时间； `rife` 保留每个制作的帧并命名有故障的帧； `nearest` 采用
+  每次更近的源帧（另一个较近的地方是拍摄的幽灵），所以什么都没有
+  不需要 rife ，运动使拍摄的帧最多半帧时间
+  （一个被拉长的循环显示了一个帧两次，GIF和WebP保持为一帧的两倍
+  延迟）。 在 `nearest` 下，节拍被记录下来而不是警告。 `video-set` 通过 `--align-between`。
+  `auto` 为两个源帧之间的每一帧运行 rife，就像 `rife` 一样，需要安装
+  同样的方式。
+- ** 节拍，读取每个对齐的loop**：循环源帧（`cycle.source/`，对齐）
+  读取脚所在位置：最低 `LEG_PATH_BAND` = 0.10 每帧的数字适合
+  在（实体像素的联合，alpha 128 及以上）中。 每个 8 x 8 px 块 (`BLOCK`) 持有一部分
+  那里的图形（此框架中的四分之一像素为实心或下一个）在下一个中查找
+  帧在 12 像素（`SEARCH`）内，偏向无偏移，因此扁平块不会徘徊；
+  从框架 i 到 i + 1 的步骤是块的平均偏移长度，以盒子高度的百分比为单位。 一个街区
+  不匹配的地方（平均 |rgba| 与 `MATCH_BAD` = 40 中的差异）
+  转动，并计算其残差（缩放为 px）。 以第一帧的
+  图形最多结束 410 px (`READ_HEIGHT`)：一个切割的框架被绘制了大约两倍的条带的
+  大小，因此一个块和搜索到达的相同部分 像在地带上的数字。 保持在表带上的 Cape 或 Tail
+  不会添加任何偏移，亮度差异会增加其整个变化。
+  从帧 0 求和 步骤为每个源帧在路径上给出一个位置 m(i)，循环将其
+  长度 p = m(n)。 在源帧 i 和 i + 1 之间以分数 t 制作的帧位于
+  M(i) + T (M(i + 1) - M(i))。 将 n 个源帧重采样到 L 帧的周期要求为
+  时间 k n / L 的帧 K（偏移量 0）； 站在那里它将位于 e_k = M(k n / l)。 beat = p / l. 对于每个
+  间隙 k 到 k + 1（最后一个到第一个）：jolt_k = ((p_(k+1)) - p_k) MOD P - (E_(K+1) - e_k) MOD P) /
+  节拍 p_k 是框架 K 的实际位置。 它衡量的是
+  腿从框架 K 移动到 K + 1 的比偶数重采样移动的多（或更少）。 `BEAT_JOLT` = 0.25 节拍：
+  0.25 或更多（绝对）的跳动是一个中断的节拍，跳入帧和停止 它（或
+  其他方式）。 为什么 0.25：然后一个对齐的框架可能会将腿移入其中或将其移出多达
+  的四分之一的节拍，因此它旁边的两个甚至两个间隙都保持在 5 到 3 之间。
+  例如，在三分之一上绘制的切割重新采样，使框架落在两幅图之间的一半处，使
+  更近的源帧作为下图，三分之二的节拍提前，一个震动 0.67。 在
+  每个对齐的循环 `cycle_align.beat` 在 `strip.json` 并在报告行中 `beat`，作为框架
+  的帧 转环：`jolt`（最大，小数3 ），`gap`（[K，K + 1]）， `over`（
+  `BEAT_JOLT` 或以上的每个间隙）、`jolts`（每个间隙）、`limit` (0.25)、`band` (0.1) 和 `path`。 `path` 是
+  `read`； 或 `on-time`，每个帧都在自己的时间（Jolt 0，腿根本不读，没有
+  成本）； 或 `unread`（带 `why`），其中腿不在带上移动（没有长度的路径没有
+  节拍；然后将给定的帧留出）。 只有对齐方式偏离了它的时间
+  计算：切割自己的节奏不重要，因此图纸比
+  每帧都在其自己的时间，给每个 Jolt 0。 在 `--between nearest` 下，节拍是
+  记录的，没有警告，并且在 `rife` 下，每个制作的帧都是在自己的时间。
+- **A帧，保持在beat**（`--between auto`）：一个循环，其帧给定方式保持
+  节拍， 和一个没有帧给定方式的循环，像以前一样为字节传递字节（strip、gif、webp、
+  每个周期帧；只有它的`beat`记录和它的`--view`在哪里返回 或 back_diagonal，其
+  `same_foot` 记录是新的）。 否则，循环按此顺序保持在节拍上：
+  - 1. 回路如前（每个帧都有故障给更近的源帧，或者到
+    旁边的其他帧 拍摄的幽灵）是为了节拍而被阅读的。 在没有
+    间隙 JOLTS `BEAT_JOLT` = 0.25 节拍或更多的情况下，它按以前的字节交付，字节表示字节（strip，gif，
+    WebP，每个周期帧；获得 `beat` 记录，其中 `--view` 返回或
+    back_diagonal，`same_foot` 记录）。
+  - 2. 否则，给定的帧是以相邻帧的运行方式进行的（在最后一个
+    帧上运行，第一个是一次运行）。 运行的每一帧都有这些选择： 更近的源帧作为
+    之前； 或者在 `align.RETIME_T` = 0.15,
+    0.20, ... 0.85 的另一个分数处再次制作的两个源帧 0.05；帧本身的分数没有再次制作），首先尝试它自己的
+    分数优先，仅在帧没有故障的地方保持（相同的读数和 `faults()` 如
+    每一个制造的帧）和站在 `BEAT_JOLT` = 0.25 自己的时间在腿路径上的节拍
+    （根本不做分数）。 在运行过程中，发动机选择了保持
+    在 `BEAT_JOLT` 下运行之前的帧到帧之后的每个间隙：最少的
+    帧，然后是最接近它们自己的分数的帧。 为什么运行而不是每帧：两个
+    并排的框架每个再次制作最接近自己的分数可以每个 `BEAT_JOLT` 的
+    它的时间，仍然在他们之间的差距中摇摆不定。 例如，一帧再次制作了八分之一
+    的节拍 (+0.125) 和下一个第五个提前 (-0.2) 的差距 -0.325，超过
+    极限； 第一个在另一个干净的部分（-0.175）中制作，将其下方的每一个间隙都保留下来。
+    所以对差距的判断是用相同的定义来判断的，整个循环的节拍是
+    在它之后再次读取。
+  - 3. 运行 没有这样的选择保持在它旁边的帧上（`align._widen`，
+    宽度 `align.WIDEN` = 2，然后 3、两边的框架）。 它旁边的框架必须全部站在
+    自己的时间，而不是让路。 运行需要相同的选择（更接近的源帧
+    无论如何远离时间，或再次做出的分数），最大震动最少的一种：在
+    内部运行，以及从帧宽度 + 1 的震动 在宽度上均匀共享的两侧
+    帧之间。 跑步旁边的每一帧都按其份额（三分之一和
+    第六个宽度偏移的宽度 2）移动到其自身的时间，到其自身的时间最接近其自身的位置，并将
+    放置在那里 由 rife（或在时间落在源帧的 0.03 内的地方获取）。 它
+    被拒绝，其中最少的震动是 `BEAT_JOLT` = 0.25 节拍或更多，旁边的框架将是
+    拍摄的幽灵或 故障，或者它留下的环路仍然会在两个帧之间的任何位置之间的任何位置干扰 `BEAT_JOLT` 或更多
+    。 为什么是两到三帧而不是一帧：每移动一帧
+    最好将震动面移向硬对，而 Rife 经常失去
+    的轮廓； 两个或三个以较小的步骤共享它。 例如，一个对在
+    中的每一个分数在 `BEAT_JOLT` 中断开的帧，较近的源帧半拍延迟：每边两帧
+    移动了三分之一和六分之一的节拍：每一个节拍 差距使六分之一的节拍震动。 记录为
+    `beat.widened`：每个 `run`、其 `width` 和帧 `moved` （`at`、`off` 中的节拍，以及
+    源帧或它现在来自的对和分数）。 移动帧的 `smear` 行是
+    `method: "moved"` 带 `moved`（其新源或对分数，其关闭，新帧的
+    措施）； 制作时计数为 `made_at`。
+  - 4. 运行 没有选择保留在较近的源帧上，并命名为：`beat.named` 列出它
+    （转环的帧）。 在 `--between auto` 下，在对齐保持的情况下，循环的节拍在
+    `BEAT_JOLT` 或更多后仍有间隙，`retake`
+    `broken-beat`（详细资料 `broken_beat`：`jolt`、`gap`、`over`、 `named` 用于保持
+    较近的源帧的帧，`remedy` “recut-or-retake”；限制 `beat_jolt`）； 在 `--between nearest`
+    下，`beat` 中记录了一个中断的节拍，但没有理由（该选择在
+    上使用更近的帧）。 每个原因都有一条警告线，它取代了早期的单独节拍和同脚
+    线：“<loop>：再次剪断或再次拍摄这个方向（破碎节拍）：它的节拍断裂，腿部
+    jolt ..."，给出最大的震动，在哪个帧之间，每个间隙上方，将
+    取出更近的源帧的帧和补救措施（另一个切割可能会将其时间降落在 rife 可以制作的帧上；
+    可能不需要制作新的镜头）。 该报告的 `retake` 列表与其他循环一样携带这些循环；
+    所以一个循环绘制的每一帧其替换的帧中断节拍现在命名为 (`broken-beat`),
+    之前只保持循环并保留拍摄的鬼魂。
+  报表字段：再做的一帧有`smear` `method: "retimed"`（在`rife`保存和
+  旁边 `nearest` 给定方式），保持其第一帧的测量值和 `faults`（为什么要让路），
+  获得 `retimed`： `t`（它是制造的部分），`from_t`（它自己的），`off`（它的距离它的
+  时间，节拍），新框架的每个小节， `faults: []`，`look`。 循环中的每一帧
+  ，其节拍增益 `retime`：`between`（它的一对源帧），`tried`（每个分数
+  再一次，它的 `off`，它的 `faults`), `off_nearest` （较近的源帧已关闭时间）。 它很重要
+  在 `made_at` 和 `made_by_rife`，不是 `nearest_at` 或 `replaced`; 报告的新内容 `retimed` 计数
+  进行计数。 `beat.retimed` 按循环列出它们。 它的一条警告线说，Rife的
+  帧本身有这些故障，“所以在<t>，
+  的腿上再次制作了相同的两个源帧。 <off>的时间，更近的源帧打破击败
   (--between auto)".
-- **Same foot twice: named, refused when asked** (`--same-foot warn|refuse`): read only where the feet
-  stand side by side and the stepping foot is drawn higher: `STEP_VIEWS` = back, back_diagonal (any
-  facing). Seen from behind, the picture's left foot is the character's own left. Other views are a
-  named gap (`read: false` with `why`): front is not read because the foot stepping toward the viewer
-  is drawn lower, so the higher half is not the lifted foot (the same rule the engine's `strike_foot`
-  uses), and a front walk whose feet cross one line reads the same half lifting twice when it
-  alternates; side and front_diagonal are not read because the feet overlap one in front of the other,
-  so a half is not a foot. It is also not read where only one half steps or neither does. Readings
-  considered and not used: splitting the feet frame by frame at the middle of each frame's own foot
-  band (a tail or a skirt over the band counts as a foot), lift against the loop's lowest row (a body
-  that bobs reads its planted foot as lifted), and counting stride or reach peaks (the count is not
-  steady from one view to another). The feet split at the middle of the solid columns of the box's
-  lowest `FOOT_ROWS` = 0.03 over the loop. For each frame and half, its lift is how far the half's
-  lowest solid row ends above the frame's own lowest row, as a fraction of the box's height. A step is
-  a run of `LIFT_CELLS` = 2 or more frames (round the ring) lifted `LIFT_MIN` = 0.010 (1 %) or more. Two
-  runs of one half are two steps only where its lift comes down to `DOWN_MAX` = 0.006 (0.6 %) or under
-  between them (a foot that only dips is one step). Read only where both halves step; the steps in ring
-  order by their highest frame; same foot twice where two neighbours on the ring (the last and the
-  first among them) are one half. `video-cycle-align` reads it on every aligned loop whose `--view` is
-  back or back_diagonal: report row and `cycle_align.same_foot` record `read`, `order` (for example
-  "RRL", picture halves L and R), `steps` (each: `half`, `frames`, `peak`, `lift`), `twice` (pairs of
-  neighbouring steps of one foot, by their highest frames), and `clip`. `video-loop` reads every cut of
-  the cut's length the clip holds (after any lead-in), each as the loop it would make, on the keyed
-  frames of every walk or run it cuts, and records it as `clip_feet` in `strip.json` and its report:
-  `length`, `cuts`, `same_foot` (how many step the same foot twice), `alternate`, `unread`,
-  `seam_in_step`, and `same_foot_at` (the first clip frame of each that does). A cut whose seam falls
-  inside a step, one half lifted at both its last and its first frame, is counted apart, neither as
-  alternating nor as stepping the same foot twice, and is not in `same_foot_at`; looped, it joins two
-  lifts across its seam into one, so where the take lifts one foot twice it hides the second lift in a
-  seam that jumps mid-step and reads as alternating; `same_foot`, `alternate` and `unread` count the
-  other cuts. Recorded whatever the view; the alignment reads it where its view reads the feet. Under
-  the default `--same-foot warn`, the warning says: "<loop>: film this direction again (same-foot):
-  steps the same foot twice in a row: its own right foot lifts at frames a and b, no step of the other
-  foot between (RRL round the loop ...); the alignment does not change the steps a take shows" (with
-  "cut it again (same-foot)" where the remedy is recut, and "cut it again or film this direction
-  again (same-foot)" where it is recut-or-retake) and then, from `clip`: every cut of its clip N frames
-  long that reads steps so (S of C; J more with their seam inside a step, which hides the second lift
-  in the seam): the take steps that foot twice every cycle, so cutting it again does not help, film this
-  direction again (the part after the semicolon only when J is not 0); or: m of n cuts alternate, a cut
-  elsewhere in the clip may alternate; or: the clip's cuts were not read (cut before video-loop recorded
-  clip_feet), so whether another cut alternates is not known. Under `--same-foot refuse`, such a loop
-  stops the set before anything is rewritten; the message names each
-  loop as above plus "Stopped before anything was rewritten (--same-foot refuse)", and the report is
-  written with `applied: false`, `refused: "same-foot"`, and `same_foot` (each loop's dir, name and
-  reading). The default does not refuse because the app does not know this refusal yet and will turn it
-  on with its retake rule. The report's `same_foot` key names the mode.
-- **A take that jumps: named** (`cadence.screen_steps`, `cadence.screen_record`): for each step of the
-  cut's own frames (`cycle.source/`, step `i` from frame `i` to `i + 1`, the last step from the last
-  frame to the first, which is the cut's seam), `cadence.screen_steps(frames)` reads the mean absolute
-  luminance difference over white (0 to 255) of the box every frame's figure fits in (`whole`) and of its
-  lowest `cadence.SCREEN_ROWS` = 0.30 (`legs`; a strip cell's lowest 125 of its 406 px), read at
-  `READ_HEIGHT` 410 px. Why: the beat reads only the leg path where the feet go (the lowest 10 % of the
-  box); two drawings filmed a pose apart (legs wide apart in one, crossed in the next, the tail up) move
-  the feet little and change the picture much, so the beat passes them, while the screen sees them. Jump
-  rule (`cadence.screen_record`): a step is a jump when, over the box or on its leg rows, it is at least
-  `cadence.SCREEN_JUMP` = 2.0 times the cycle's typical step and at least `cadence.SCREEN_ALONE` = 1.3
-  times every other step of the cycle. The typical step is the upper quartile of the cycle's steps: on
-  ones every step is a drawing change, on twos or threes most steps change nothing and the upper quartile
-  is a drawing change. A cycle whose drawing changes are all alike names none; so does a cycle with two
-  steps alike however large (neither is 1.3 times the other). Read where: on the cut's own frames, not on
-  the aligned frames: an aligned frame spans two or three of the cut's frames, which spreads a jump over
-  the drawing changes beside it and hides it. Read on every aligned loop, whatever its view and whatever
-  `--between`. Record: each loop row and `strip.json` `cycle_align` gain `screen`: `whole` and `legs`
-  (every step), `typical` (per region), `jumps` (each: `step` [i, i + 1] as frames of `cycle.source/`,
-  `seam` true for the last step, `whole` and `legs` each [change, times the typical step, times the next
-  largest step], `at` the gaps [k, k + 1] of the aligned (turned) loop that show it), and `limits`
-  (`jump`, `alone`, `rows`). Reasons in `retake`: a jump inside the cut gives the reason `filmed-jump`
-  (details `filmed_jump`: `steps`, `at`, `whole`, `legs`, `remedy` "recut-or-retake"): the take jumps
-  between two poses there, and the alignment does not change the poses a take shows; where the clip films
-  another cycle without the jump, a cut of the same clip from there removes it, and where it does not, a
-  new take does. A jump at the seam gives `seam-jump` (details `seam_jump`, same keys, `remedy`
-  "recut-or-retake"): another cut of the clip may close on a pose it holds; a new take may not need the
-  cut to close there. Limits `screen_jump`, `screen_alone`, `screen_rows`. Order of reasons now:
-  `held-drawings`, `filmed-ghost`, `filmed-jump`, `seam-jump`, `broken-beat`, `same-foot`. Warning lines:
-  "<loop>: cut it again or film this direction again (filmed-jump): the take jumps between two of its
-  frames, from frame 30 to 31 of cycle.source/ the picture changes 22 of 255 over the figure's box and 36
-  on its legs, 2.10 and 2.50 times the cut's typical step and 1.50 and 1.80 times any other step (the
-  loop's frames 13 to 14); the alignment does not change the poses a take shows. Where the clip films
-  another cycle without the jump, a cut there fixes it; where it does not, a new take does". Seam:
-  "<loop>: cut it again or film this direction again (seam-jump): the cut's seam jumps, from frame ... ;
-  another cut of the clip may close on a pose it holds, a new take may not need the cut to close there".
-  Python callers: `cadence.screen_steps`, `cadence.screen_record`, `cadence.SCREEN_ROWS` (0.30),
-  `cadence.SCREEN_JUMP` (2.0), `cadence.SCREEN_ALONE` (1.3), `align.RETAKE_JUMP_REASON` ("filmed-jump"),
-  `align.RETAKE_SEAM_REASON` ("seam-jump"), `align.retake(..., beat=None, feet=None, screen=None)`.
-- **Smear and melt, per made frame**: `cycle_align.smear` lists every frame RIFE made, with its
-  `method` — `rife` (kept) or `nearest` (a source frame beside it taken instead) — its `faults`, its
-  own ghost reading (`ghost`, below; `null` where the screen does not read the loop), its cross-fade
-  reading and what to `look` at (`crossfade`, below — named, never judged), the holes it opened
-  inside its silhouette that neither source frame has there (`hole`, below), the line one source
-  frame draws that runs at part strength in its own place in the made frame as a double outline
-  (`doubled`, below), and what it has that neither source frame beside it has (`rife.smear`):
-  - `dark_excess`: dark pixels (luma under 70/255) inside the body beyond the darker neighbour's
-    count, as a fraction of its solid pixels — a black smear raises it, a dark part that only
-    moved (a hat, a watch) does not. Over 0.1 % it is the fault `smear`.
-  - `outline_loss`: of the frame's coverage edge (alpha from 0.1, so a pale ghost limb's edge
-    counts), the share with no dark solid pixel within 2 px, beyond the less outlined
-    neighbour's, as a fraction of its edge. Legs that crossed too far for the flow melt into one
-    shape of fill and lose their outline where they meet the air; a limb left as a ghost has none.
-    Over 5 % it is the fault `outline` — where `outline_shift` is read, over 5 % too (below). A step
-    the flow follows keeps its outline; a figure drawn without outlines loses none against neighbours
-    that have none, and is not judged by it.
-  - `outline_shift` (`rife.outline_shift`): the same edge read against the neighbours rank by rank —
-    each pixel of the frame's coverage edge by how dark the darkest solid pixel within 2 px of it is,
-    in order, against the lighter neighbour's edge at the same rank, counted where it is lighter by
-    more than **50/255** (`rife.OUTLINE_SHIFT`), as a fraction of its edge. Where it is read, the
-    fault `outline` needs both readings over 5 %. The dark line alone reads an art outlined in a mid tone — a brown or a
-    painted line whose tone lies about 70/255 — as lost wherever the flow softened it: a line a few
-    tones lighter falls on the far side of 70/255 all along the figure, and a frame made between two
-    such drawings reads as melted however cleanly the flow followed them. Rank by rank the softened line is lighter by less than 50/255
-    and is kept, whatever tone the art outlines in; a line gone to the fill beside it is lighter by the
-    line's whole contrast and is lost. Art outlined near-black reads the same on both, and the fault
-    is the dark line's as before; art outlined lighter than 70/255 is still not judged by the outline
-    (the cross-fade reading below names what it hides). On the synthetic walker of
-    `tests/video/test_outline_shift.py`, outlined in two tones either side of 70/255 (luma 57 and 77),
-    the drawing between with its line drawn 20 to 45 tones lighter reads `outline_loss` 57 % and
-    `outline_shift` 0; the same drawing with its legs' line turned to fill reads 24 % and 48 %.
-    The 50/255 is a reference, like the 5 %, not a measured optimum: it lies between the lift a
-    softened line takes and the lift of a line gone to fill, and a frame near either is worth a look.
-    What it does not see: a line less than 50/255 darker than the fill it melts into (a dark grey
-    shoe on a mid blue) is no further from its neighbours' than a softened line, and is not read as
-    lost — on art outlined elsewhere; art with no darker line on most of its edge is not read this
-    way at all (below).
-    It is read only between **outlined** neighbours (`rife.outlined`; `null` otherwise, and the dark
-    line judges alone): on each, the line of at least **75 %** (`rife.OUTLINED`) of its coverage
-    edge — the darkest solid pixel within 2 px — darker by more than the same 50/255 than its fill,
-    its colour from `rife.LINE_DEPTH` inside, pushed out over the edge as the colour around the body
-    is pushed out for RIFE (section 1). Art painted without a line has no line to lose: its edge is
-    its fill, and a part the flow melts — a boot washed pale, a shin left a ghost — comes out lighter
-    by less than 50/255 at every rank where its tones run close together, so read rank by rank it
-    would be kept. There the dark line judges alone, as it did before this reading: a frame it
-    refuses is replaced by the nearer filmed one, a little less smooth, where a melted frame kept
-    would be delivered. On the synthetic walkers of
-    `tests/video/test_outline_shift.py`, the two-tone walker and the walker outlined in black read
-    outlined on all their edge; the walker painted without a line (skin legs, dark boots, a body of
-    one mid tone) reads 4 %, and its drawing between with the near boot washed 40 tones lighter reads
-    `outline_loss` 7.8 % and, rank by rank, 0 — refused on the dark line, where the rank reading
-    alone kept it. The 75 % is a reference, set on frames made between drawn walks and judged by
-    eye: with it, no frame seen as broken that the dark line alone refused is kept.
-    `rife.LINE_DEPTH` is twice the bleed's depth (`rife.BLEED_DEPTH`): the walkers of the tests,
-    outlined 2 px on a figure 153 px tall, read about half their edge outlined at the bleed's depth,
-    whose core still takes the line's inner pixel, and all of it at twice that.
-    The jump repair (section 2) and the alignment read it on every frame they make; the versioned
-    measures of `video-loop-compare` and `video-loop-repair` do not, and judge the outline on the
-    dark line alone, as before.
-  - `partial_excess`: part-covered pixels beyond the more ragged neighbour's, as a fraction of
-    its solid pixels. Reported, not judged: a melted frame and a clean one read alike on it, and a
-    frame made beside a filmed ghost carries the ghost without adding to it — the ghost screen
-    reads part coverage on the frame alone.
+- **same脚两次：命名，拒绝时被要求** （`--same-foot warn|refuse`）：只读脚
+  并排，步进脚被拉得更高：`STEP_VIEWS` = Back，back_diagonal（任何
+  面向）。 从后面看，画面的左脚是角色自己的左脚。 其他视图是一个名为gap的
+  （`read: false`和`why`）：正面不被读取，因为朝向查看器的脚踏着
+  ，所以上半部分没有 抬起的脚（与发动机的 `strike_foot`
+  使用相同的规则），当
+  交替时，双脚交叉一行的前行走线读取相同的半提升； 侧面和front_diagonal因为双脚重叠一根，
+  所以半不是脚。 它也不会在只有半步或两者都没有的地方被读取。 读数
+  考虑和未使用：在每个框架的中间逐帧分割脚
+  带（尾部或裙带上的裙带算作脚），向环路的最低行（一个体
+  将其种植的脚读取为抬起），并计算步幅或达到峰值（计数不是
+  从一种视图到另一种视图稳定）。 脚分裂在盒子的
+  的实心立柱的中间 `FOOT_ROWS` = 0.03 的循环。 对于每一帧和一半，它的升力是一半的
+  最低实线结束在框架自己的最低行上方，作为盒子高度的一部分。 一个步骤是
+  运行 `LIFT_CELLS` = 2 个或更多帧（圆环）提升 `LIFT_MIN` = 0.010 (1 %) 或更多。 两个
+  运行的两步是两个步骤，只有在其升力下降到 `DOWN_MAX` = 0.006 (0.6 %) 或
+  下 在它们之间（只下垂的脚是一个步骤）。 只读两半的地方； 环
+  中的步骤按其最高帧顺序排列； 同一个脚两次，其中两个邻居（其中最后一个和
+  ）是一半。 `video-cycle-align` 读取 `--view` 为
+  back 或 back_diagonal 的每个对齐循环：报告行和 `cycle_align.same_foot` 记录 `read`、`order`（例如
+  “RRL”、图片一半L和R）、`steps`（各：`half`、 `frames`、`peak`、`lift`）、`twice`（
+  相邻步长的对数，按其最高帧数）， 和 `clip`。 `video-loop` 读取
+  剪辑的长度（在任何引线后）的切割长度（在任何引线后），每个行走或运行它都会在键控
+  每次行走或跑步的框架都会切割，并将其记录为 `clip_feet` 在 `strip.json` 及其报告：
+  `length`，`cuts`， `same_foot`（同脚两次步数）、`alternate`、`unread`、
+  `seam_in_step` `same_foot_at`（每个剪辑帧的第一个剪辑帧）。 缝隙落下的切割
+  在一个台阶内，一半在其最后一帧和它的第一帧被抬起，被分开，既不是
+  交替的，也不是两次踩着同一个脚，并且不在 `same_foot_at` 中； 环形，它将两个
+  升降机连接到一个接缝处，因此将一脚举升为两次，将
+  接缝中的第二个升降机隐藏在中，该升降机在中段跳跃并读作交替； `same_foot`、`alternate` 和 `unread` 计数
+  其他切割。 记录任何视图； 对齐方式读取它的视图读取脚的位置。 在
+  下默认的`--same-foot warn`，警告说：“<loop>：再次拍摄这个方向（相同的脚）：
+  连续两次步进同一个脚： 自己的右脚举在框架A和B处，其他
+  脚之间没有一步（RL环绕循环...）；对齐不会改变步骤显示的步数”（使用
+  “再次切割” （同脚）” 重新切割的地方，并“再次剪切或拍摄此方向
+  （相同的脚）”，其中重新切割或重新获取），然后从 `clip` 开始： 它的每一个剪辑 n 框架
+  long 的长度是 so （c; s of c; j more with seam in a step, the seam in a step, the the seam lift
+  ）：每个循环的步骤两次，所以切割 又无济于事，再次拍摄此
+  方向（仅当J不是0时分号后的部分）； 或：m 的 n 个切割交替，剪辑中其他地方的切割
+  可能交替； 或：未读取剪辑的剪辑（在视频循环记录的
+  clip_feet），因此不知道另一个剪辑是否交替。 下 `--same-foot refuse`，这样的循环
+  在重写任何内容之前停止集合； 消息命名每个
+  loop 如上加上“在重写任何内容之前停止--same-foot 拒绝）”，报告是
+  写的 `applied: false`, `refused: "same-foot"`, 和 `same_foot` （每个循环的目录、名称和
+  读取）。 默认值不会拒绝，因为该应用程序还不知道此拒绝，并且会将其重新设置为
+  。 报告的 `same_foot` 键为模式命名。
+- **a 跳转：named**（`cadence.screen_steps`，`cadence.screen_record`）：对于每个步骤
+  自己的帧（`cycle.source/`，步骤 `i` 从帧 `i` 到 `i + 1`，最后一个步骤
+  帧到第一个，即切缝的接缝），`cadence.screen_steps(frames)` 读取盒子的平均绝对
+  亮度差异（0 到 255） 适合 (`whole`) 及其
+  最低 `cadence.SCREEN_ROWS` = 0.30 (`legs`; 带状单元的最低 其 406 px 中的 125 个），在
+  `READ_HEIGHT` 410 像素中读取。 原因：节拍只读取脚走的腿路径（
+  盒子的最低 10%）； 两幅画分别拍摄了一个姿势（双腿分开，下一步交叉，尾巴向上）移动
+  的脚小而改变图片，因此节拍通过了它们，而屏幕看到它们。 跳转
+  规则（`cadence.screen_record`）：一个步骤是跳跃时，越过盒子或其腿上，它至少是
+  `cadence.SCREEN_JUMP` = 2.0 乘以循环的典型步骤，至少 `cadence.SCREEN_ALONE` = 1.3
+  每隔一步的时间。 典型的步骤是循环步骤的上四分位数：在
+  上，每个步骤都是图纸变化，在二或三步上，大多数步骤都没有改变，上四分位数
+  是图纸的变化。 绘图更改都相同的循环名称无； 具有两个
+  步骤的循环也是如此，但也不是 1.3 倍于另一个）。 阅读地点：在切割自己的框架上，而不是在
+  上的对齐框架：对齐的框架跨越两个或三个切割的框架，它在
+  旁边展开了一个跳跃 隐藏它。 读取每个对齐的循环，无论其视图和任何
+  `--between`。 记录：每个循环行和 `strip.json` `cycle_align` 增益 `screen`：`whole` 和 `legs`
+  （每一步），`typical`（每个区域），`jumps`（每个：`step` [I，i + 1] 作为帧 `cycle.source/`,
+  `seam` 为最后一步，`whole` 和 `legs` 每个 [CHANGE， 乘以典型步骤，乘以下一个
+  最大步长]，`at` 对齐（转动）环路的间隙 [K，K + 1] 显示它）和 `limits`
+  （`jump`、`alone`、`rows`）。 `retake`中的原因：在切割中的跳跃给出了`filmed-jump`
+  的原因（详细说明`filmed_jump`：`steps`， `at`、`whole`、`legs`、`remedy`“recut-or-retake”）：跳跃
+  在那里摆姿势，对齐不会改变姿势显示； 剪辑放映
+  另一个没有跳跃的循环，同一剪辑的剪辑将其移除，在没有的地方，
+  新拍摄做。 接缝处的跳跃给出了 `seam-jump`（详细信息 `seam_jump`，相同的键，`remedy`
+  “recut-or-retake”）：另一个剪辑的剪辑 可以关闭它保持的姿势； 新的拍摄可能不需要
+  切割来关闭那里。 限制 `screen_jump`、`screen_alone`、`screen_rows`。 现在的原因顺序：
+  `held-drawings`、`filmed-ghost`、`filmed-jump`、`seam-jump`、`broken-beat`、 `same-foot`。 警告线：
+  “<loop>：再次剪切或再拍摄此方向（Filmed-Jump）：在两个
+  帧之间跳跃，从第30帧到31帧之间的跳跃 cycle.source/ 图片在 255 中的 22 个中的 22 个比图框上的 36 个
+  在它的腿上， 2.10 和 2.50 次切割的典型步骤和 1.50 和 1.80 乘以任何其他步骤（
+  循环的第 13 至 14 帧）；对齐不会改变姿势 a Take 显示。
+  另一个没有跳转的循环，那里有一个切割修复它；它没有，一个新的 take 。 接缝：
+  “<loop>：再剪一次或再次拍摄这个方向（接缝跳跃）：切口的接缝跳跃，从框架...；
+  剪辑的另一个剪辑可能会关闭 它保持的姿势，新的拍摄可能不需要剪辑来关闭那里”。
+  Python调用者：`cadence.screen_steps`、`cadence.screen_record`、`cadence.SCREEN_ROWS`（0.30）、
+  `cadence.SCREEN_JUMP`（2.0）、`cadence.SCREEN_ALONE`（1.3）、`align.RETAKE_JUMP_REASON` （“电影跳跃”）、
+  `align.RETAKE_SEAM_REASON`（“SEAM-JUMP”）、`align.retake(..., beat=None, feet=None, screen=None)`。
+- **smear和熔体，每个制造的Frame**：`cycle_align.smear`列出了每帧Rife，其
+  `method` — `rife` (KEPT) 或 `nearest`（取而代之的是源帧） — 其 `faults`，其
+  自己 鬼读（`ghost`，下方；`null`，屏幕没有读取循环），其交叉淡入淡出
+  读数和`look` （`crossfade`，下文 — 命名，从未评判），它打开的
+  在其轮廓中没有源帧的孔（`hole`，下图），线一源
+  框架绘制的部分强度在自己的制造框架中作为双轮廓
+  （`doubled`，下方），以及它的两侧没有源框架 (`rife.smear`):
+  - `dark_excess`: 暗区内的暗像素（70/255下的亮度）
+    计数，作为其固体像素的一部分——黑色涂抹将其提升，只有
+    移动（帽子，手表）不会移动的黑暗部分。 超过 0.1 % 是故障 `smear`。
+  - `outline_loss`：帧的覆盖边缘（来自0.1的ALPHA，所以一个苍白的鬼肢边缘
+    计数），在 2 px 内没有深色实心像素的共享，超出概述的
+    邻居的一部分，作为其边缘的一部分。 交叉太远而无法流动的腿融化成一个
+    形状的填充物，并在它们与空气相遇的地方失去了轮廓； 留下作为幽灵的肢体没有。
+    超过 5% 是故障 `outline` — 读取 `outline_shift` 的位置也超过 5%（下图）。 步骤
+    流程保持其轮廓； 没有轮廓绘制的图形对没有没有轮廓的邻居
+    没有任何损失，也没有被它判断。
+  - `outline_shift` (`rife.outline_shift`)：对邻居的等级进行读取的相同边等级 —
+    帧覆盖范围的每个像素的深度，最暗的实心像素有多暗 在它的 2 px 内，
+    按顺序，对抗同一等级的较轻邻居的边缘，在更轻的地方计数
+    比更轻的地方 **50/255** (`rife.OUTLINE_SHIFT`)，作为其边缘的一部分。 在读取的地方，
+    故障 `outline` 需要超过 5% 的读数。 光是暗线就读出了一种中调描绘的艺术——棕色或
+    画线，其色调位于 70/255 上——就像流失的地方一样，流失了任何地方：一条线
+    音调打火机沿图中的 70/255 的另一侧落下，以及两个
+    这样的图纸读作融化，但流畅地跟随他们。 排名软化的线条比 50/255
+    更轻，无论艺术轮廓如何，都保持不变；
+    线的整个对比度和丢失。 概述的艺术在两者上的读数相同，断层
+    和以前一样是黑线； 比 70/255 更轻的艺术品仍然没有被大纲
+    评判（下面的交叉淡入淡出说明了它隐藏的内容）。 在
+    `tests/video/test_outline_shift.py` 的合成行走器上，70/255 两侧的两种色调（亮度 57 和 77），
+    其线绘制 20 至 45 色调较轻，读取 `outline_loss` 57 % 和
+    `outline_shift` 0； 将其腿线转为填充的相同图表为 24% 和 48%。
+    50/255 是一个参考，就像 5% 一样，不是测量的最佳值：它位于
+    软化线的电梯和去填充的线的电梯之间，一个 附近的框架值得一看。
+    看不到的东西：比50/255小于它融化的填充物的线（中蓝色的深灰色
+    鞋）与邻居相距不远 而不是一条软化的线，并且没有被解读为
+    丢失——在其他地方概述的艺术中； 大部分边缘没有更暗线的艺术根本没有阅读此
+    方式（下图）。
+    只读**OUTLINED**邻居（`rife.outlined`；`null`）
+    线评分：在每个线路上，至少 **75 %** (`rife.OUTLINED`) 的覆盖范围
+    Edge — 2 px 内最暗的实心像素 — 比其填充的 50/255 更暗，
+    其颜色来自 `rife.LINE_DEPTH` 内部 当身体周围的颜色
+    被推出时（第 1 节），在边缘上方推出。 没有线条的艺术画没有线条不输：它的边缘是
+    它的填充物，流动融化的部分——一辆被靴子洗过的苍白，一个小腿留下了一个鬼魂——出来了更轻的
+    50/255 在其音调靠近的每个等级中，因此按等级读取排名
+    将被保留。 黑线单独判断，就像它在这次阅读之前所做的那样：它
+    拒绝的框架被更近的拍摄的一帧所取代，稍微不那么光滑，熔化的框架保持了
+    的交付。 在
+    `tests/video/test_outline_shift.py` 的合成步行器上，黑色 READ
+    中概述的两色行者和步行者； 没有线条的步行者（皮肤腿、深色靴子、
+    的主体）读数为 4%，其绘图与近靴水洗的 40 色调较轻 读取
+    `outline_loss` 7.8 % 和等级，0 — 在暗线上拒绝，其中排名读数
+    仅保留它。 75% 是一个参考，设置在绘制步行之间并由
+    判断的框架上：有了它，没有被认为是被保留的框架被保留。
+    `rife.LINE_DEPTH` 是出血深度的两倍（`rife.BLEED_DEPTH`）：测试行走者，
+    在图 153 上概述了 2 个像素 px 高，在出血深度上读出大约一半的边缘，
+    ，它的核心仍然占据线的内部像素，所有这些都在两倍处。
+    跳跃修复（第 2 节）和对齐方式在它们制作的每一帧上读取它； 版本化的
+    的措施 `video-loop-compare` 和 `video-loop-repair` 不要，并判断大纲
+    黑线上判断轮廓。
+  - `partial_excess`：部分覆盖的像素超出了更粗糙的邻居，作为
+    的一部分的固体像素。 报告，未评判：一块融化的框架和一个干净的框架，上面写着一个
+    框架，在拍摄的鬼魂旁边携带鬼魂而不加它——鬼屏
+    单独读取框架上的部分覆盖。
 
-  Every fault is a line in the report's `warnings` (and on stderr, and in `video-set`'s
-  `warnings`), whichever `--between`: under `auto` it says the nearer source frame was taken
-  there (or the other, the nearer being a filmed ghost); under `rife` that the frame is kept, to
-  look at in `cycle/`. The report counts the
-  frames kept from RIFE (`made_by_rife`) and those replaced (`replaced`); a loop row lists both
+  每个故障都是报表的 `warnings`（和 STDERR 和 `video-set` 的
+  中的一条线） `warnings`），以`--between`为准：在`auto`下，它说更接近的源帧是
+  那里（或其他，越近的是拍摄的幽灵）； 在 `rife` 下的帧被保留，以
+  看看 `cycle/`。 报告计算
+  远离 rife 的框架（`made_by_rife`）和那些被替换（`replaced`); 循环行列出了两者
   (`made_at`, `nearest_at`).
 
-  Why `outline_loss` and not the dark count's other side: a frame half way between two drawings
-  has fewer dark pixels than the darker one wherever the two differ — a watch half hidden, an
-  outline between overlapping legs — so a clean frame reads below zero too. On two outlined legs
-  (`tests/video/test_rife.py`) RIFE's clean frames of a short step read `dark_excess` −1.3 %,
-  lower than its melted frame of a long crossing (−1.1 %); `outline_loss` reads under 3 % for the
-  short step at every fraction and 32 % for the melted frame. The 5 % line is where a frame stops
-  reading as a little soft at a foot and starts reading as melted; it is a reference, not a
-  measured optimum, and frames near it are worth a look either way.
-- **The ghost screen, every frame delivered** (`interpolation_quality.ghost_screen`, `rife.ghost`):
-  a video model filming a walk held on twos or threes sometimes leaves a frame half way between two
-  drawings — a band of part coverage where a leg was and is going.
-  Taken at its own time it was delivered as filmed, never measured; a frame RIFE made beside it
-  carried the band, and measured against that neighbour it added nothing. So every frame the
-  alignment delivers is read on its own coverage, not against its neighbours:
-  - `ghost`: part-covered pixels (alpha 0.1 to 0.9) inside regions at least **5 px** thick
-    (`rife.GHOST_THICK`; an antialiased edge or a keyed strand of hair is a pixel or two wide and
-    erodes away), as a fraction of the frame's solid pixels. Over **0.3 %**
-    (`interpolation_quality.GHOST_WARN`) the frame is a ghost: on a made frame the fault `ghost`.
-  - `ghost_window`: a made frame's ghost band is now also read in windows of the body (new
-    `rife.ghost_window`, constant `rife.GHOST_BAND` = 0.10): the same part-covered pixels in regions
-    at least `rife.GHOST_THICK` (5 px) thick that `rife.ghost` counts, but counted in windows a tenth
-    of the body high, sliding a quarter window at a time down the body, each as a share of the solid
-    pixels in that window; the reading is the largest window's share, and where that window lies as
-    fractions of the body from its top. Over **1.4 %**
-    (`interpolation_quality.GHOST_WINDOW_WARN` = 0.014, 1.4 % of a window's solid pixels) the made frame
-    has the fault `ghost`, the same fault name as the whole-body reading, though its whole-body
-    `ghost` stays under 0.3 %. Why: where one source frame has a gap beside a limb and the other has the limb
-    there, RIFE can blend the two coverages, leaving the limb part-covered over the gap so the
-    background shows through it (a "limb seen through", which reads as a hole in the leg at a strip's
-    size); over the whole figure that band is a small share and passes the 0.3 % limit, and the hole
-    reading excuses it as the first source frame's own gap; in the rows it lies in it is a large share.
-    A faint band can read just under 1.4 %, so a frame near it is worth a look. It is read only on the
-    frames the cycle alignment makes (the measure carries it), not on `video-loop`'s jump repair frames
-    and not by the ghost screen of filmed frames. Each `smear` row (and a frame made again, under `retimed`)
-    records `ghost_window` and `ghost_window_at` ([from, to] fractions of the body); both are `null` where
-    the ghost screen does not read the loop. A frame judged a ghost by its window has a warning line saying
-    "carries a part-covered band over 2.40 % of the solid pixels in a band 10 % of its body high (60 to 70 %
-    down it), at least 5 px thick, though 0.18 % of its whole body, a limb seen through, a ghost" (an example
-    in this form), and gives way, or is made again at another fraction, like any faulty made frame.
-    Python callers: new `align.measure_made(frame, a, b, t, reads=...)` returns every measure a made
-    frame is judged by. A frame made only to keep the beat (a fraction made again, or a frame moved
-    for a spread) is taken only where its window reading is under `align.RETIME_WINDOW_MAX` = 0.006,
-    well under the fault's 1.4 %, besides having no fault. Why: such a frame is optional, the nearer
-    source frame (with the broken-beat reason and its warning line) is always there instead, and a frame
-    seen through is worse than a beat that jolts; a fraction next to one refused for a limb seen through
-    often carries the same patch with more of it wholly clear (alpha under 0.1, so not part-covered),
-    which reads under 1.4 % and is seen all the same. Each fraction tried records `ghost_window`, and
-    `window_over` (the bar) where it had no fault but read over the bar.
-  - The screen reads the loop as filmed (`cycle.source/`): `ghost_screen` per loop row and in
-    `cycle_align` — `limit`, `thick_px`, the loop's own `level` (its median frame's reading), `reads`,
-    and `ghosts` (each `frame` of `cycle.source/` over the limit, with its reading). A loop whose
-    level is itself over the limit is drawn part-covered — a glow, a translucent cape — and is not
-    judged (`reads: false`, with `why`): every made frame's `ghost` is `null`, nothing gives way, and
-    a line in `warnings` (on stderr, and in `video-loop`'s own output for the cut) says the screen
-    does not read it, so whoever delivers it looks at `cycle/` instead.
-  - A time on a filmed ghost takes the source frame after it, or the one before it where that one
-    is a ghost too, under `auto` and `nearest`; a made frame that is a ghost gives way like any
-    faulty one, to the nearer source frame, or to the other beside its time where the nearer is a
-    filmed ghost. `rife` keeps both, named. Where both frames beside it are ghosts the ghost is
-    kept, named, and the loop is a take to film again (`retake`, reason `filmed-ghost`, below). A
-    loop already the set's length is screened the same way.
-  - Each cell where a filmed ghost would have been delivered is listed in `ghost_at` (`at`, the
-    ghost `source` as a frame of `cycle.source/`, its `ghost` reading, and the frame `taken` — the
-    ghost itself where it was kept, with why: `kept` is `no-clean-frame` where neither source frame
-    beside its time is clean, under any `--between`, and `between-rife` where `rife` kept it beside
-    a clean one), with a line in `warnings` ("source frame 5 is a filmed ghost (…), so source frame
-    6 beside it was taken there"). `cells_from` says the same per cell. A made frame given way at
-    such a cell says which: the other frame beside its time taken, "the nearer being a filmed
-    ghost", or the nearer kept, "the frames beside it being filmed ghosts too".
-  - Where 0.3 % sits: set by eye on drawn walks, between the half-drawn frames (and the frames
-    made beside them) that a person sees as ghosts, which read well above it, and the frames seen
-    as clean, which read well under it; a sliver of the same kind, too small to see at a strip's
-    size, reads under it too. On the synthetic legs of `tests/video/test_ghost_screen.py` a keyed
-    edge softened over two or three pixels reads 0.04 % and a band of 0.3 coverage between the
-    feet 2 %. It is a reference, not a measured optimum, and a frame near it is worth a look either way.
-  - What it does not see: a frame RIFE made that blends two drawings inside one silhouette — the
-    near and far boots cross-faded while the outline stays whole — has no part coverage to read
-    and is not a ghost here; the cross-fade reading below names it.
-  - `video-loop` reads the same screen on the cut as filmed, for a walk or run (`ghost_screen` in
-    its report), before its jump repair, and gives each ghost it names way there (section 2): a
-    loop delivered as cut — one direction, never aligned, as a run of one direction is — would
-    show it otherwise. RIFE's frame between the two clean frames beside it, else the clean frame
-    beside it, else the ghost kept and named (`ghost_given_way`, `ghost_kept`, a `warning:` line
-    each). The cut it writes is the alignment's `cycle.source/`, so a set aligned later reads a cut
-    already given way; the strip metadata says what was. Under `--repair off` the cut is delivered
-    as filmed and each ghost is a `warning:` line naming `cycle/frame-NNN.png`; the alignment
-    screens `cycle.source/` again and takes a clean frame beside it. The jump repair also rejects
-    a proposal that is a ghost. `video-loop-compare` keeps its versioned measure (`rife.smear`,
-    [loop comparison](loop-comparison.md)) and does not read it; `video-loop-repair` reads it since
-    `source-restoration-v5` ([the ghost guard](loop-comparison.md#the-ghost-guard)): a cell the cut
-    gave a ghost way is never restored to it. Its evidence and receipts of `source-restoration-v4`
-    are refused, never read as v5, as v3's were by v4.
-- **A cross-fade inside the silhouette — named, not judged** (`rife.crossfade`,
-  `interpolation_quality.looks`): where two drawings differ more than the flow can follow — the legs
-  trading places across a gap two or three frames wide — RIFE can move the coverage and cross-fade
-  the colour: both drawings' boots at part strength inside one whole outline. No band of part
-  coverage, nothing darker inside the body, and an outline the outline rule reads only where the art
-  outlines in near-black (it counts pixels under 70/255 as outline): outlined lighter than 70/255
-  (grey, a light brown), the same frame passes every fault.
-  - `crossfade`: in windows 8 % of the body's height over the frame where the two source frames
-    differ, two things in one window — pixels of the made frame's solid body at the plain blend of
-    the two at its own fraction and well away from each (in patches 5 px thick, past an edge's soft
-    rim), and the made frame keeping under 60 % of the source frames' strong edges there (local range
-    over 7 px, wider than RIFE's blur, above half the sources' 95th percentile there): a blend shows
-    each edge at part height, a flow that moved the part shows it whole, only softer. The strong-edge
-    pixels lost in such windows, over the frame's solid pixels — the windows step by half their size,
-    so one lost pixel is counted in up to four of them (nine where the window is an odd number of
-    pixels wide); 0 where it shows no blend. Relative to the source frames' own edges, so the
-    palette's lightness does not decide it.
-  - Over **0.015** (`interpolation_quality.CROSSFADE_LOOK`) the frame is named to look at: its
-    `smear` row's `look` is `["crossfade"]`, and a kept frame (`method: rife`) gets a line in
-    `warnings` ("frame 14 (made by RIFE) may cross-fade two drawings inside its outline …; kept").
-    It is no fault: `auto` keeps it, it gives nothing way, and the retake rule does not count it. A
-    cross-fade that leaves the two drawings' lines at part strength inside the silhouette over a
-    long enough run is now a double outline (`doubled`, the bullet below), a fault of its own, and
-    gives way for that; the cross-fade reading still only names it. Before the double outline was
-    read, the alignment kept such frames because the cross-fade reading is no fault, for the reason
-    in the next sub-bullet, which is about that reading and still holds; it was never a choice to
-    keep frames with doubled lines. The clean drawing between far-apart drawings, which the
-    cross-fade reading reads over its line, reads no double outline (0 in grey and in black
-    outlines) and is kept; separately, on the synthetic legs of `tests/video/test_crossfade.py`, the
-    frames a RIFE stand-in cross-fades across the legs' long steps (its colour run blends, its
-    coverage run is the union) now give way under `auto`, each still named to look at; under `rife`
-    they are kept and named.
-  - Why a reading and not a fault: checked against frames labelled by eye, it does not part them.
-    On drawn walks the frame seen cross-faded read well over the line and the frames seen clean
-    under it; on synthetic legs (the walker of `tests/video/test_crossfade.py`, its palette varied
-    32 ways — the outline black, brown, grey or none, the boots dark, mid, light or none, two leg
-    fills — four steps, three fractions, 1,536 frames) the colour-blended, coverage-whole frame reads over it in
-    209 of 384 — 74 of 96 outlined in grey, where the fault rules catch 2, but 11 of 96 drawn
-    without outlines — and the clean drawing between, drawn, reads over it in 29 of 384, every one
-    a step of 13 degrees or more between far-apart drawings, most outlined in grey. A fault would
-    give way for clean frames and still pass blends; a line to look at costs neither. 0.015 is set
-    by eye between the cross-faded frames and the clean ones, a reference, not a measured optimum.
-- **A part torn — the overlapped wrap's frames** (`rife.passes`, `rife.torn`): between two frames a
-  cycle apart a part on its own beat moves its whole way at once (section 2, "The overlapped wrap"),
-  and where it swings over a smaller part — a tail across a hand — RIFE's flow drags the small part
-  apart with it: the hand broken into blocks, much of its coverage gone, what is left part-covered. On
-  art painted without a line nothing above reads it: there is no line to lose (and the outline
-  readings judge against the less outlined neighbour, the one whose tail meets the air), the coverage
-  goes rather than staying part-covered in a band, and nothing goes darker. RIFE's augmentation runs
-  the pair eight ways (every flip and transpose) and both ways in time, combines the sixteen inside
-  the binary and gives back one frame; run one at a time with no augmentation, each turned back, the
-  passes guess differently exactly where the flow finds no one way through.
-  - `torn`: per pixel, how far the mean of the eight forward passes and the mean of the eight
-    backward ones put the premultiplied colour and coverage apart (`rife.passes`); the pixels where
-    they are more than **0.05** apart (`rife.TORN_LEVEL`), in regions at least **3 px** thick
-    (`rife.TORN_THICK`: an edge the passes place a pixel or two apart opens away, as does hair they
-    redraw strand by strand); and of those, the largest share of a window **a tenth** of the made
-    frame's body height on a side (`rife.TORN_WINDOW`, about a hand on a walk; 8 px at least, the
-    windows stepping by a quarter of it). Read in a window rather than over the body, so a small part
-    torn on a large body is not lost in it.
-  - Over **0.21** (`interpolation_quality.TORN_WARN`) the frame is torn: the fault `torn`. Set by eye
-    on drawn walks, between the frames seen torn — a hand dragged apart beside a tail swung far, legs
-    melted into one shape, a part doubled — which read over it, and the frames seen as clean, which
-    read under it; a reference, not a measured optimum. On the painted walker of
-    `tests/video/test_loop_overlap.py` (section 2) the frames made across the hand read 0.44 and
-    0.26 and those of a swing past no hand 0.04 at most.
-  - Read only on the overlapped wrap's frames: each is made as every call makes it and read with its
-    passes, 34 calls of the binary against two for a frame anywhere else. The jump repair, the eased
-    retime and the cycle alignment make their frames between a walk's neighbours, a move RIFE carries,
-    and do not read it.
-  - The frame delivered is the binary's, not the passes' mean: where the passes disagree the mean
-    blends their guesses part-covered, which the augmentation, combining them inside the binary, does
-    not. Nor can the binary's own augmented calls be read for it: a call with `-x` from a to b and one
-    from b to a agree where the single passes do not.
-- **A hole through a limb, per made frame** (`rife.hole`): RIFE runs a frame's colour and its
-  coverage apart (section 1), and where a step opens a gap between the legs in one source frame and
-  not the other, the coverage run can carry that gap into a leg the colour run keeps whole: a
-  transparent band through the leg, its fill on both sides. Nothing is added, no part coverage is
-  left to read, and the leg's own fill is all the line round the band; a fill darker than 70/255
-  (dark tights, a boot) is outline to the dark line, and one lighter than that is lost rank by rank
-  only where it is 50/255 lighter than the source frames' lines at the same rank, which light lines
-  elsewhere on the art (fur, hair drawn without a dark line) hide; the fault `outline` needs both.
-  Neither reading is about a hole.
-  - `hole`: of the made frame's pixels under solid (alpha under 0.5) that the outside of the picture
-    cannot reach without crossing its solid body (enclosed holes), a pixel is the source frames' own
-    in either of two readings, where either source frame has a pixel under solid within **4 px**
-    (`rife.HOLE_REACH`, a square neighbourhood) of where that pixel lay at that frame's time: in
-    place (the background, still, and a gap kept, or opened by a step where the frame showing it
-    open has it); or carried with the whole figure along the motion the two source frames show for
-    the whole figure. Where the made frame sits at fraction `t` from source frame a to source frame
-    b, a pixel of it lay in a at `t` of the motion back and lies in b at `1 - t` of it on (rounded
-    so the two are the whole motion apart). The whole figure's motion is measured only from the two
-    source frames, never from the made frame or RIFE's flow: over the box round all three frames'
-    solid bodies, each pixel of the box is read in a where it lay and in b where it lies, and the
-    motion with the least mean absolute difference of premultiplied colour and coverage is taken
-    (ties going to the smaller motion). It is followed up to 20 % of the body's height each way
-    (`rife.HOLE_TRAVEL`, 0.2), searched coarse to fine: pooled in square blocks of a power of two
-    where the range is at most 24 px each way (`rife.HOLE_COARSE`, 24), then within 2 px of twice
-    the coarser motion on each finer level down to the pixel. Third, whatever carried it, a hole
-    those two readings leave is the source frames' own, all its pixels, where it is one hole of each
-    source frame: the pairing. It reads holes, not a motion. A hole here is one 8-connected piece of
-    a frame's enclosed pixels: the made frame's count where they keep a pixel when opened by a 5 px
-    square (`rife.HOLE_THICK`); a source frame's where they keep one opened by a 3 px square
-    (`rife.HOLE_SOURCE_THICK`, 3), since a gap can be a little thinner at a source frame's time.
-    Each hole is read for its area (its pixels), its centroid, its shape (the logarithms of its
-    pixels' two principal second moments, each plus 1/12, over its area, so turning and growing
-    leave it as it is) and the colour round it (the mean premultiplied colour of that frame's solid
-    pixels from 5 to 8 px out). A hole of the made frame is paired with a hole of a and a hole of b
-    where the two source frames' holes have areas within 4 times of each other
-    (`rife.HOLE_PAIR_AREA`, 4.0), shapes within 2 times on each moment (`rife.HOLE_PAIR_SHAPE`, 2.0)
-    and colours round them within 0.12 on each channel (`rife.HOLE_COLOUR`, 0.12, on 0 to 1), and
-    their centroids lie at most sqrt(2) times the reach the figure's motion is followed (20 % of the
-    body's height each way, so diagonally) plus 4 px apart; and where the made frame's hole has its
-    area within 25 % of their range (`rife.HOLE_AREA`, 0.25: at least 0.75 times the smaller, at
-    most 1.25 times the larger), its shape within 1.3 times of theirs on each moment
-    (`rife.HOLE_SHAPE`, 1.3), the colour round it within 0.12 of each, and its centroid within 4 px
-    plus 0.1 of their distance (`rife.HOLE_PATH`, 0.1) of the point at `t` on the line from the
-    centroid of a's hole to that of b's. The pairing reads only the made frame's holes that the
-    first two readings (in place, and carried with the whole figure) leave, that is, holes keeping a
-    pixel those two readings do not give the source frames. A hole every pixel of which those two
-    readings give the source frames takes no pair: it is theirs already, whichever of their holes it
-    lies by. Pairs are taken one to one: no hole of the made frame, of a or of b is in two pairs
-    taken, so each source frame's hole explains one of the holes paired. Of all sets of pairs that
-    can be taken together, the set taken pairs the most holes; of those, the one with the least
-    summed cost. The same frames always give the same set. The cost of a pair is the sum of: the
-    logarithm of how far the made frame's hole's area is out of the range of the two source frames'
-    holes' areas, its distance from the point at `t` over what it may be, how far its shape is out,
-    the colour differences of the made frame's hole and of the two source frames' holes each over
-    0.12, and the two source frames' holes' distance over what it may be. So alike holes moving
-    together each keep their own two holes, however near their ways run. Pairs that share a hole,
-    directly or through other pairs, form a group, searched apart. First an exact depth first search
-    asks whether one set pairs every hole of the group: from the hole with the fewest pairs still
-    free, it tries each of that hole's free pairs, cheapest first, and leaves no hole unpaired; it
-    cuts a branch where a hole left has no free pair, or where the holes left cannot each keep a
-    hole of a, or a hole of b, of its own among the holes their free pairs hold (a bipartite
-    matching, checked for each source frame). Where it finds such a set, every hole of the group is
-    paired. Where that search ends without such a set, a second exact depth first search finds the
-    set pairing the most: from the hole with the fewest pairs still free, it tries each free pair
-    cheapest first and then leaving the hole unpaired; it cuts branches that cannot pair more holes
-    than the best set found, or as many at no less cost, and stops at a set pairing every hole. Each
-    search takes at most 5000 steps per group (`rife.HOLE_PAIR_STEPS`, 5000). Where the first runs
-    past them, the second runs; a group whose second search runs past them pairs none of its holes,
-    and the frame gives way to the nearer source frame. Where every hole of a row or grid of alike
-    holes pairs, the first search takes one step per hole and one more (a grid of 196 holes, 197
-    steps). On the synthetic frames no group runs past 5000 steps; the most taken is 258, by the
-    second search, on a grid of 36 holes 24 px apart one of whose holes a source frame shuts (that
-    frame gives way in any case). On random groups of 8 to 96 alike holes, each with its own two
-    holes and up to five more pairs within three places of its own, at random costs, the second
-    search alone runs past 5000 steps before finding a set pairing all of them on 651 of 4000
-    groups, and such a frame would give way though every hole has its own two; with the first search
-    before it, on 17. That remaining case is a named bound of the reading. The made frame is never
-    used to measure a motion and RIFE's flow is never read. The motion and the pairing are read only
-    on frames keeping a hole after the in-place reading, and the pairing only on frames keeping one
-    after the second reading. Regions at least **5 px** thick (`rife.HOLE_THICK`, opened by a square
-    that wide: a pinhole or an antialiased crevice a pixel or two wide opens away) are taken after
-    each step, as a fraction of its solid pixels.
-  - Over **0** (`interpolation_quality.HOLE_WARN`) the frame has a hole through a limb: the fault
-    `hole`, and `auto` takes the nearer source frame there, with a line in `warnings` (it says the
-    frame opened a transparent hole inside its outline over the given share of its body, at least 5
-    px thick, where neither source frame beside it has one, a gap through a limb, and that the
-    nearer source frame was taken there); `rife` keeps it, named. A gap both source frames have,
-    carried by the body's motion, lies in the frame between on the way from where one source frame
-    has it to where the other has it; moved far enough it lies 5 px and more from where either
-    source frame has it in place, and a reading in place alone would take it for a hole and give a
-    correct frame way. A gap one source frame has, half open in the frame between while the figure
-    moves, lies beside where that frame has it in the same way. A hole both source frames have that
-    a part carries, while the figure's motion does not, is kept by the pairing: a part moving over a
-    body that stays, plain or patterned, a part turning, growing, sheared or swinging. No motion of
-    the whole figure carries it: the body that stays outweighs the small part, and a turned or grown
-    gap lies where no motion of the whole picture puts it. It is one hole of each source frame,
-    alike in area, shape and the colour round it, and it lies on its way between theirs, so whatever
-    carried it, it is theirs. The pairing tells the hole by what it is, not by where a motion takes
-    it. Following the whole figure's motion and pairing the holes keep those gaps as the source
-    frames' own; a gap the flow opens through a lock of hair is read the same way as one through a
+  为什么 `outline_loss` 而不是黑暗计数的另一面：两个图纸之间的一个框架
+  的暗像素比黑暗的像素少 手表半隐藏，重叠腿之间的
+  轮廓——因此一个干净的框架也读数低于零。 在两个轮廓的腿上
+  (`tests/video/test_rife.py`) 的短步步读取 `dark_excess` -1.3 %，
+  低于其长交叉的熔化框架 (−1.1 %)； `outline_loss` 在每个分数处的
+  短步骤的读数低于 3%，熔化框架的读数为 32%。 5% 的线是一帧停止
+  读数为一英尺的柔软，并开始读数为熔化； 它是一个参考，而不是
+  测量的最佳值，无论哪种方式都值得一看。
+- ** 鬼屏，每帧交付**（`interpolation_quality.ghost_screen`，`rife.ghost`）：
+  A 视频模型 拍摄两人或三人行走的视频模型有时会在两张
+  绘图之间留下一个框架——一条腿部所在和正在前进的部分覆盖范围。
+  是在它自己的时间交付的，它是作为拍摄的，从未测量过的； 在它旁边制作的一个框架 rife
+  携带了频段，并在该邻居中测量它没有添加任何东西。 因此，
+  对齐所提供的每一帧都在其自己的覆盖范围内读取，而不是针对其邻居：
+  - `ghost`：部分覆盖的像素（alpha） 0.1 至 0.9) 至少 **5 PX** 厚
+    （`rife.GHOST_THICK`；一根抗锯齿的边缘或一根钥匙头发是一两根宽度的像素，而
+    会侵蚀掉），作为帧的一部分实心像素。 超过 **0.3 %**
+    (`interpolation_quality.GHOST_WARN`) `ghost`。
+  - `ghost_window`：现在还在车身的窗户中读取了一个制造的框架的幽灵带（新的
+    `rife.ghost_window`，常数`rife.GHOST_BAND` = 0.10）：
+    至少`rife.GHOST_THICK`（5 px）的相同部分覆盖的像素，`rife.ghost`计数，但在windows中计数 第十个
+    身体高，一次向下滑动四分之一窗，每个窗口都作为该窗口中固体
+    像素的份额； 读数是最大的窗口份额，该窗口位于其顶部的
+    分数中。 超过 **1.4 %**
+    (`interpolation_quality.GHOST_WINDOW_WARN` = 0.014, 1.4 一个窗口的实心像素的百分比) 制作的帧
+    有故障`ghost`，与全身读数相同的故障名称，虽然它的全身
+    `ghost` 保持在 0.3 % 之下。 原因：一个源框架在肢体旁边有一个间隙，另一个有四肢
+    在那里，Rife 可以混合两个覆盖范围，将肢体部分覆盖在间隙上，因此
+    背景显示通过它（一个“看穿的肢体”，读作一条条带上腿上的一个洞
+    大小）； 在整个数字上，该带是一个小的份额并通过了0.3 %的限制，以及孔
+    阅读原谅它作为第一个源框架自己的差距； 在行中，它是一个很大的份额。
+    一个微弱的带可以在 1.4 % 以下读取，因此它附近的一个帧值得一看。 它仅在
+    帧 对齐的循环对齐（测量携带它），而不是在 `video-loop` 的跳跃修复框架上
+    而不是拍摄帧的幽灵屏幕。 每个 `smear` 行（以及在 `retimed` 下再次制作的帧）
+    记录 `ghost_window` 和 `ghost_window_at`（[FROM，TO] 分数）； 两者都是 `null`
+    幽灵屏幕不读取循环。 一个框架被它的窗户评判为鬼，有一条警告线，上面写着
+    “在 2.40 的带子上带一个部分覆盖的带子，在其身体的 10% 高处（60 到 70） %
+    至少 5 px 厚，尽管 0.18 占其整个身体的百分比，一个看穿的肢体，一个幽灵”（以这种形式的
+    为例），或者是 以另一个分数再次制作，就像任何有故障的帧一样
+    Python 调用者：新的 `align.measure_made(frame, a, b, t, reads=...)` 返回每个测量 A 制作的
+    帧由判断的帧。 再次，或移动的帧
+    仅在其窗口读数下方为 `align.RETIME_WINDOW_MAX` = 0.006，
+    1.4 %，除了没有故障原因：这样的帧是可选的，更近的
+    源帧（带有断拍原因及其警告线）始终存在，而一个帧
+    看穿比跳动的节拍更糟糕；因为
+    看到的肢体被拒绝的部分通常带有相同的补丁，更多的是完全清晰的（alpha 下的 0.1， 所以没有部分覆盖），
+    读数在 1.4 % 下，并且都可以看到。 每个分数都尝试记录 `ghost_window` 和
+    `window_over`（条形），其中它没有故障，而是读取了条形。
+  - 画面按照拍摄的方式读取循环（`cycle.source/`): `ghost_screen` 每个循环行和 in
+    `cycle_align` — `limit`, `thick_px`，环路自身的`level`（其中值帧的读数）， `reads`、
+    和 `ghosts` （每个 `frame` 的 `cycle.source/` 超过极限，及其读数）。 一个循环，其
+    电平本身超出极限的环路被绘制部分覆盖 — 一个光辉、一个半透明的斗篷 — 不是
+    判断的 (`reads: false`, with) `why`）：每个制作帧的`ghost`是`null`，没有让路，
+    在`warnings`中的一条线 STDERR，以及在 `video-loop` 自己的切割输出中）说屏幕
+    不读取它，因此交付它的人会看 `cycle/`。
+  - 拍摄的鬼魂在它之后的源帧，或者在它之前的那个
+    也是一个幽灵，在 `auto` 和 `nearest` 下； 像任何
+    故障的帧一样，一个制造的框架让位于更近的源帧，或者在更接近的时间旁边的另一个是
+    拍摄的幽灵。 `rife` 保留两个，命名。 在它旁边的两个帧是幽灵的幽灵是
+    保存的，命名的，循环再次拍摄（`retake`，原因 `filmed-ghost`，下）。
+    循环已经以相同的方式筛选了集合的长度。
+  - 在 `ghost_at` (`at`,
+    Ghost `source` 作为 `cycle.source/` 的帧、`ghost` 读数和帧 `taken` 的帧
+    ghost 本身保存的地方，以及原因：`kept` 是 `no-clean-frame` 其中没有源帧
+    除了它的时间是干净的，在任何 `--between` 和 `between-rife` 下，`rife` 都将它保存在旁边
+    一个干净的），在 `warnings` 中有一条线（“源帧 5 是一个拍摄的幽灵（…），所以源帧
+    6 旁边是“）。 `cells_from` 说每个单元相同。
+    这样的牢房说： 另一个框架除了它所花费的时间，“拍摄的越近
+    鬼”，或者更近的，“它旁边的画面也被拍到了鬼魂”。
+  - 0.3 % 的位置：设置在绘制的行走中，在半绘制的框架（和框架之间）之间
+    在它们旁边）一个人将其视为鬼魂，阅读在其上方，并且看到的框架
+    干净，在它下面读得很好； 同类的一条，太小了，看不到地带
+    大小，也在它下面阅读。 在 `tests/video/test_ghost_screen.py` A 的合成腿上
+    边缘在两个或三个像素上软化读取 0.04 % 和 0.3 之间的带宽
+    脚 2 %。 它是一个参考，而不是一个测量的最优值，它附近的一个框架值得一看。
+  - 看不到的东西：一个框架 rife 将两幅图纸混合在一个轮廓中——
+    近而远的靴子交叉褪色，同时轮廓保持完整 — 没有部分覆盖可读
+    在这里不是鬼； 下面的交叉淡入淡出命名它。
+  - `video-loop` 读取切割时与拍摄的相同屏幕，步行或跑步（`ghost_screen` 在
+    的报告），并在其跳跃修复之前提供每个幽灵 它将其命名为方式（第 2 节）：作为切割传递的
+    循环 - 一个方向，从不对齐，就像一个方向的运行一样 - 将
+    显示为其他方式。 在它旁边的两个干净的帧之间的框架，否则它旁边的干净帧
+    ，否则鬼保存和命名（`ghost_given_way`，`ghost_kept`，A `warning:` 线
+    每个）。 它写入的切割是对齐的 `cycle.source/`，因此一组对齐后读取的切割
+    已经给出； 条带元数据说明了什么。 在 `--repair off` 下，切割被交付
+    ，每个幽灵都是 `warning:` 线命名 `cycle/frame-NNN.png`； 对齐
+    再次筛选 `cycle.source/`，并在其旁边取一个干净的框架。 跳跃维修也拒绝了
+    一个幽灵的提议。 `video-loop-compare`保持其版本化度量（`rife.smear`，
+    [LOOP比较](loop-comparison.md)） 并且不读它； `video-loop-repair`自
+    `source-restoration-v5`（[The Ghost Guard](loop-comparison.md#the-ghost-guard)）读取 切
+    给鬼的方式是永远不会恢复的。 `source-restoration-v4`
+    被拒绝，从不读为 V5，因为 V3 是 V4。
+- **a 交叉渐变的轮廓 — 命名，不评判** (`rife.crossfade`,
+  `interpolation_quality.looks`）：两个图纸的区别大于流量所能跟随的地方——腿
+  跨过两到三帧宽的间隙交易位置 — Rife 可以移动覆盖范围和交叉淡化
+  颜色：两幅图纸的靴子在一个整体轮廓内的部分强度。 没有部分乐队
+  覆盖范围，身体内部没有更暗的东西，大纲 大纲规则只读到艺术的地方
+  以近黑色的轮廓（它将 70/255 下的像素计为大纲）：轮廓比 70/255 更轻
+  （灰色，浅棕色），相同的框架传递每个故障。
+  - `crossfade`：在Windows中，两个源帧的车身高度的8%
+    不同的是，一个窗口中有两件事——在普通混合的情况下，制作框架的实心像素
+    两者在它自己的分数处，并且远离每个（在 5 px 厚的补丁中，超过边缘的柔软
+    边缘），以及将源帧的强边缘保持在 60% 以下的框架（本地范围
+    超过 7 像素，比 Rife 的模糊更宽，高于源的 95% 的一半：混合显示
+    在零件高度处的每个边缘，移动零件的流动显示它整体，只是更柔和。 强边缘的
+    像素丢失在这样的窗口中，在框架的实心像素上——窗户的大小是其大小的一半，
+    使一个丢失的像素最多计入其中的四个（窗口是一个奇怪的窗口中的九个
+    像素宽的数量）； 0 显示没有混合。 相对于源帧自身的边缘，因此
+    调色板的亮度并不能决定它。
+  - over **0.015** (`interpolation_quality.CROSSFADE_LOOK`) 该帧命名为：它的
+    `smear` 行的 `look` 是 `["crossfade"]`，一个保持帧 (`method: rife`) 在
+    中获取一行 `warnings`（“框架 14（由 Rife 制作）可以在其轮廓内交叉淡化两幅图纸……；保留”）。
+    不是故障：`auto` 保留它，它没有给出任何方法，retake 规则不计算它。 一个
+    交叉渐变，在
+    中留下两幅图纸的线条强度，现在是一个双重轮廓（`doubled`，下面的子弹），它自己的错误， 和
+    让位于； 交叉淡入淡出仍然只命名它。 双重轮廓之前是
+    读取的，因为交叉渐变读数没有故障，所以对齐保持了这样的帧，原因是
+    在下一个子弹中，它是关于那个阅读并且仍然成立；
+    保持双线帧的帧从来都不是一个选择。
+    交叉渐变读数在其线条上读取的远距离图纸之间的干净图纸，没有双重轮廓（0 灰色和黑色
+    轮廓）并被保留； 另外，在 `tests/video/test_crossfade.py` 的合成腿上，
+    在腿长的步长中形成了一个普遍的立式交叉渐变（它的彩色运行混合，其
+    覆盖运行是 union) 现在让路在 `auto` 下，每个仍然命名要看； 在 `rife`
+    下，它们被保存和命名。
+  - 为什么读数而不是故障：与眼睛标记的帧进行检查，它不会分开它们。
+    在绘制的行走中看到的框架交叉褪色阅读了很好的线，并且看到它下面干净的框架
+    ； 在合成腿上（`tests/video/test_crossfade.py` 的行走者，其调色板不同
+    32 种方式 — 轮廓黑色、棕色、灰色或无，靴子深色、中色、浅色或无，两条腿
+    填充 — 四个步骤，三个分数，1,536 帧） 颜色混合的覆盖整个帧在
+    209 of 384 中读取它 — 96 中的 74 个 灰色，故障规则捕获 2，但 96 中有 11 个绘制
+    没有轮廓的干净的绘图，绘制，在 384 的 29 个中读取它，每 1 个
+    在相距甚远的图纸之间 13 度或更多的步骤 灰色。 故障将
+    让位于干净的框架并且仍然通过混合； 一条看成本的线路。 0.015 是在交叉褪色的框架和干净的框架之间设置
+    ，一个参考，而不是测量的最佳值。
+- **A Part Torn — 重叠包裹的 Frames** (`rife.passes`, `rife.torn`)：在两帧之间
+  将自己的节拍分开的部分一次性移动（第 2 节，“重叠包裹”）、
+  以及它在较小的部分上摆动的地方 — 尾巴上的尾巴 — Rife 的流动 将
+  的小部分与它分开：手将其分成块，其大部分覆盖范围已消失，部分被覆盖。 在
+  艺术画的没有线的艺术上没有任何内容可以读到它：没有线路可以丢失（并且大纲
+  读数判断那些不太轮廓的邻居，尾巴与空气相遇的邻居），报道
+  而不是在乐队中保持部分覆盖，没有什么会变得更暗。 Rife 的增强功能
+  对 8 种方式（每次翻转和转置），并在时间上两种方式，结合了
+  二进制并回馈一帧； 一次运行一个没有增强的时间，每个转弯，
+  通过不同的猜测，准确地找到了流无法通过的方式。
+  - `torn`：每像素，八个正向传球的平均值和八个
+    的平均值将预乘的颜色和覆盖率分开 （`rife.passes`）； 其中
+    大于 **0.05** (`rife.TORN_LEVEL`) 的像素 **3 PX** 厚
+    (`rife.TORN_THICK`: 一个边缘的通道将一两个像素分开开出一两个像素打开，头发也一样
+    按链重绘链）； 其中，**A TENTH**的最大份额为
+    框架的身高（`rife.TORN_WINDOW`，约在 步行；至少 8 像素，
+    窗口步进四分之一）。 在窗户而不是在车身上阅读，因此在大体上撕裂的一小部分
+    不会丢失在其中。
+  - over **0.21** (`interpolation_quality.TORN_WARN`) 帧被撕裂：故障 `torn`。 由眼睛
+    设置在绘制的步行道之间，在看到的框架之间 — 一只手被拖到远处摆动的尾巴上，腿
+    融化成一个形状，一个部分被加倍 — 读取它，以及框架 被视为干净，其中
+    在其下读取； 参考，而不是测量的最佳值。 在
+    `tests/video/test_loop_overlap.py` 的彩绘行走（第 2 节）上，手工上的框架读取 0.44 和
+    0.26 和 swing 最多的 0.04 最多。
+  - 只读重叠包装的帧：每个调用都按照其
+    进行读取，在其他任何地方对二进制进行 34 次调用。 跳跃修复、简化的
+    重定时和循环对齐使它们在步行邻居之间进行框架，移动 rife 携带，
+    并且不阅读它。
+  - 交付的帧是二进制的，而不是传递的意思：如果传递不一致，则平均
+    混合了他们的猜测部分覆盖，将它们组合在二进制中的增强功能
+    不是。 也不能为它读取二进制自己的增强调用：使用 `-x` 从 A 到 B 和一个
+    从 B 到 A 的 AREGY 的呼叫没有。
+- **A孔穿过一个四肢，每个制造的Frame**（`rife.hole`）：Rife运行一个帧的颜色和它的
+  分开（第 1 节），如果一个步骤打开了一个源帧中的腿之间的腿和
+  的间隙，则覆盖运行可以将该间隙带入颜色运行保持整个的腿中：
+  透明带通过 腿，两边都充满。 没有添加任何零件覆盖是
+  留下来阅读，腿自己的填充是带子周围的所有线； 比 70/255 更暗的填充
+  （深色紧身衣，一双靴子）是暗线的轮廓，比这更轻的一排是按等级丢失的等级
+  仅在 50/255 比同等级的源帧线更轻的地方，哪个光线
+  艺术的其他地方（毛皮，没有黑线的头发）隐藏； 故障 `outline` 需要两者。
+  阅读都不是一个洞。
+  - `hole`：在图片外部实心（0.5下的alpha）下制作的帧像素
+    不穿过它的实体（封闭的孔）无法到达，像素是源帧自己的
+    在两个读数之一中，其中任一源帧在 **4 PX** 中具有实体
+    （`rife.HOLE_REACH`，一个方形的邻域）该像素在该帧的时间所在的位置：
+    放置（背景，静止，和间隙，或按步骤打开，显示它的框架
+    打开有）； 或与整个图形一起携带两个源帧显示的运动
+    整个人物。 从源帧 A 到源帧的分数 `t` 的位置
+    B，它的一个像素位于运动后退的`t`中，位于其上的`1 - t`中的B处（四舍五入）
+    所以两者是整个运动分开的）。 整个人物的运动仅从两者测量
+    源帧，绝不是来自制造框架或 rife 的流程：在所有三个框架上的盒子上方
+    实体，盒子中的每个像素都被读入它所在的 A 位置和 B 所在的位置，以及
+    采用预乘颜色和覆盖率最小的平均绝对差的运动
+    （领带走向较小的运动）。 单程跟随身体高度的 20%
+    （`rife.HOLE_TRAVEL`，0.2），从粗到精细搜索：在两个幂的方块中汇集
+    单程最多24像素（`rife.HOLE_COARSE`，24）
+    在每个更细的水平面上更粗的运动到像素。 第三，无论携带它，一个洞
+    这两个读数离开是源帧自己的所有像素，它是每个孔的一个孔
+    源帧：配对。 它读取孔，而不是运动。 这里的一个孔是一个 8 连接的部分
+    帧的封闭像素：在打开 5 px 时，它们保留像素的位置
+    方形 (`rife.HOLE_THICK`)； 一个源帧，它们由一个 3 px 方形
+    (`rife.HOLE_SOURCE_THICK`, 3) 打开，因为在源帧的时间间隙可能会更薄一些。
+    每个孔都被读取为其面积（像素）、质心、形状（其
+    像素的两个主要的第二个时刻，每个矩阵加上 1/12，因此转动和生长
+    保持原样）和周围的颜色（平均预乘颜色 该帧的实心
+    像素从 5 到 8 像素输出）。 制作框架的孔与A孔和B
+    孔配对，其中两个源框架孔的面积在彼此之间的4倍范围内
+    （`rife.HOLE_PAIR_AREA`， 4.0），每分钟2次内的形状（`rife.HOLE_PAIR_SHAPE`，2.0）
+    和周围的0.12内的颜色 (`rife.HOLE_COLOUR`, 0.12, 0 到 1), 和
+    他们的质心在最平方 (2) 倍的到达处所遵循的运动 (20 %)
+    机身的高度，如此对角）加上 4 像素相距； 并且在制造框架的孔中的
+    区域范围在其范围的25％以内（`rife.HOLE_AREA`，0.25：至少0.75乘以较小的区域
+    最1.25 倍数大），其形状在1.3 每时刻的次数
+    (`rife.HOLE_SHAPE`, 1.3），在每个0.12内的颜色，以及它的距离内的4px
+    加0.1内的质心 （`rife.HOLE_PATH`，0.1）在`t`上的点上的
+    A 孔的质心到 B 的孔。 配对只读取制作的框架的孔，
+    前两个读数（到位，并与整个图形一起携带）离开，即保持一个孔
+    像素这两个读数不会给出源帧。 一个洞，这两个像素
+    读数给出源帧不需要一对：它已经是他们的，无论是它们的孔中，它的任何一个
+    谎言。 对一对一：A 或 B 的框架中没有孔是两对
+    拍摄，因此每个源框架的孔都解释了成对的孔之一。 在所有对的组中
+    可以一起拿，套装是对最多的洞； 其中，最少的那一位
+    总成本。 相同的帧总是给出相同的集合。 一对的成本是：
+    制作框架孔的面积在两个源框架的范围之外的对数
+    孔的区域，它与 `t` 点的距离，它可能是什么，它的形状有多远，
+    制作框架孔和两个源框架孔的颜色差异
+    0.12，以及两个源的孔的距离可能超过它可能是什么。 如此相似的孔移动
+    各自保留两个孔，但它们的接近运行。 共享一个洞的对，
+    直接或通过其他对，形成一个群组，分开搜索。 首先一个精确的深度首先搜索
+    询问一组是否配对组中的每个孔：从最少对的孔中仍然
+    免费，它尝试每个孔的免费对，最便宜的第一个，并且不留任何孔 未配对； 它
+    切割一个分支，其中一个洞没有自由对，或者剩下的洞不能每个孔保持一个
+    孔，或 b 的一个洞，它们自己的空对中的孔（二分之一）
+    匹配，检查每个源帧）。 在它找到这样一个集合的地方，组中的每个孔都是
+    配对的。 在没有这样一套的情况下搜索结束的地方，第二个精确深度首次搜索找到最少对的
+    集合：从最少对的孔中仍然可用，它尝试每个免费的对
+    最便宜的第一次，然后离开洞 未配对； 它切割出无法将更多孔与
+    配对的分支，而不是找到的最佳套装，或以同样多的成本，并在每个孔的一组配对上停下来。 每个
+    搜索最多需要每组 5000 步（`rife.HOLE_PAIR_STEPS`，5000）。 第一个运行
+    经过他们，第二次运行； 第二个搜索经过它们的组没有配对它的一个孔，
+    并且帧让位于更接近的源帧。 在一行或类似
+    孔的每个孔中的每个孔都成对的情况下，第一次搜索需要每个孔一个步长和一个（196 个孔的网格，197
+    步骤）。 在合成框架上，没有组超过 5000 步； 最常用的是258，由
+    第二次搜索，在一个由 36 个孔组成的网格上相隔 24 px，一个源帧关闭了一个空穴（
+    帧在任何情况下都会让位）。 在随机的 8 到 96 个相似孔组中，每个孔都有自己的两个
+    孔，在自己的三个位置内最多有 5 对，以随机的代价，第二次
+    搜索仅运行 5000 在 4000
+    组的 651 组上找到一组配对之前的步骤，尽管每个孔都有自己的两个孔，但这样的框架会让位； 在它之前的第一个搜索
+    上，在 17. 剩下的情况下是一个命名的读数边界。 制作的框架从不
+    用于测量运动，并且永远不会读取 RIFE 的流量。 运动和配对仅在帧上读取
+    在就地读取后保持一个孔，并且仅在第二次读取后保持一个
+    的帧上配对。 区域至少 **5 PX** 厚（`rife.HOLE_THICK`，宽广的
+    打开：针孔或抗锯齿缝隙 A 像素 或在
+    之后取出两个大开口）作为其实体像素的一部分。
+  - over **0** (`interpolation_quality.HOLE_WARN`) 框架有一个穿过肢体的孔：故障
+    `hole`和`auto`在`warnings`中获取较近的源帧，其中表示
+    框架在其身体的给定份额上方打开了一个透明的孔，至少 5
+    px 厚，其中两侧的源框架都没有一个，一条穿过肢体的间隙，并且
+    更接近的源帧在那里； `rife` 保留它，命名。 两个源帧都有一个间隙，
+    由身体的运动携带，位于从一个源帧的途中的框架中
+    有它到另一个拥有它的地方； 移动得足够远，它来自 5 px 以上
+    源框架有它，单独的读数会把它当作一个洞并给出一个
+    正确的框架方式。 一个源框架有一个间隙，在框架之间的一半打开，而图形
+    移动，位于该框架以相同的方式所在的位置。 两个源帧都有一个孔
+    一个部分携带，而人物的运动没有，由配对保持：部分移动
+    保持、平坦或有图案的身体，部分转动、生长、剪切或摆动。 没有动议
+    整个人物承载着它：停留在小部分的身体，一个转动或成长的身体
+    间隙在于整个画面没有运动的地方。 它是每个源框架的一个孔，
+    在面积、形状和周围的颜色上都一样，它位于他们之间的路上，所以无论
+    携带它，它都是他们的。 配对通过它是什么来告诉洞穴，而不是一个运动将
+    带到哪里。 跟随整个图形的运动并将孔配对，将这些间隙保持为源
+    框架自己的； 流经一束头发打开的间隙 与通过
     leg.
-  - What it does not read: a band cut through a leg's edge rather than inside it reaches the outside
-    and is no hole (the outline readings read its edge as before); a hole within 4 px of a hole a
-    source frame has, in place or where the whole figure's motion carries it, is read as that hole,
-    whatever it is: in a row of alike holes moving along the row about as far as they are apart, a
-    hole more lies within 4 px of a source frame's hole in place and is read as theirs (a row of
-    four holes 8 px square, 24 px apart, on a plate moving 32 px along the row); and in a column of
-    three holes 8 px square, 24 px apart, on a plate moving 32 px down, the middle hole shut in the
-    second source frame, in the frame between the middle hole lies against holes of both source
-    frames, so the in-place reading reads it as theirs, though it is one hole more than the second
-    source frame has (the last hole pairs with its own two; the frame between is kept: figure 10). A
-    hole the pairing's bounds let through is the source frames' own: one moved off its way by no
-    more than 4 px and 0.1 of the distance between the two source frames' holes (6 px across and 6
-    px along the way of a plate moving 48 px is 8.5 px, where 8.8 px is let through), or one larger
-    or smaller than both of theirs by up to a quarter. The pairing's bounds are where a hole stops
-    being theirs, and past them the frame gives way to the nearer source frame: a hole unlike both
-    source frames' holes (its area more than a quarter out of the range of theirs, or its shape more
-    than 1.3 times out of theirs); a hole off its way between theirs (farther from the point at `t`
-    than 4 px and 0.1 of their distance, as a plate drawn 12 px across its way, or drawn where it is
-    at t 0.8 in a frame made at t 0.5); two source frames' holes farther apart than sqrt(2) times
-    the reach and 4 px (77.5 px on a body 260 px high: a plate whose centre moves 80 px, or one
-    swung 60 degrees from a point 100 px above it, its centre moving 100 px); and two source frames'
-    holes whose areas differ more than 4 times (a plate grown 2.2 times as it moves). A gap only one
-    source frame has, that neither the in-place reading nor the whole figure's motion carries, has
-    nothing to pair with and gives way: a gap only one source frame opens (closed in the other, half
-    open in the frame between) on a part moving over a body that stays, plain or patterned (pinned
-    by a test). The reading cannot tell such a gap from a band the coverage run carried out of one
-    source frame's gap into a limb: both show one source frame's gap and nothing in the other. The
-    pairing reads only the holes the first two readings leave. Among them each source frame's hole
-    explains one: a hole more than the source frames have among them gives way, as a hole more in a
-    row of holes moving with their plate, midway between two of them or past the row's end, or one
-    of the row moved to a midway (figure 8). A hole more than the source frames have, left by the
-    first two readings, is read as theirs where it pairs with one source frame's hole and the
-    other's alike hole whose own holes in the frame between the first two readings already give the
-    source frames (those holes take no pair, so their source holes are free for it). One more midway
-    between two holes of a row standing still, or of a row the whole figure carries, lies where one
-    source frame's hole and the other's next one put it, and pairs with them (figure 12; and figure
-    8's row standing still, drawn a pixel taller, with one hole more midway). A twin of a gap the
-    whole figure carries pairs with the gap's own two where it lies within the gap's way; being 5 px
-    or more from the gap (or the second reading would take it for the gap), it needs the gap's width
-    and 5 px to be within 4 px and 0.1 of how far the gap moves, so only a narrow gap moving far has
-    one: a gap 5 px wide moving 67.9 px (48 px across and 48 down), its twin 10 px beside it; 11 px
-    beside, it gives way, and a gap 8 px wide with its twin 13 px beside it gives way (figure 12).
-    On that frame the outline readings give the frame way, readings of their own. A half-open gap
-    the whole figure carries (figure 3) is kept by the second reading.
-  - Read only on the frames the alignment makes (`hole` in each `smear` row). The jump repair of
-    `video-loop`, its eased retime and overlapped wrap (section 2) do not read it, and neither do the
-    versioned measures of `video-loop-compare` and `video-loop-repair`.
-  - On the synthetic figures of `tests/video/test_inbetween_hole.py`: figure 1 (rectangles outlined
-    in black, legs filled darker than 70/255, one source frame with legs side by side and the other
-    with a gap between them) has the frame between with a band 8 px wide and 40 px tall through its
-    far leg read `outline_loss` 0, `outline_shift` 11.3 %, `ghost` 0, and `hole` 2.69 % (its own 320
-    pixels as a share of the body); the whole figure's motion is 0, so neither of the first two
-    readings shows a gap where the band lay; the only enclosed hole both source frames have is the
-    gap between the arm and the body (320 pixels), which the made frame keeps where it was, so the
-    in-place reading gives the made frame's arm gap to the source frames, and it takes no pair; the
-    band is left by the first two readings, and its only possible pair, the two source frames' arm
-    gaps, does not fit: the band lies 25 times farther from the point at t 0.5 between those gaps
-    than its way lets through, and the colour round it differs from theirs 6 times as much as is let
-    through, so the band has no pair and is read whole. The drawn frame, the arm gap moved 3 px, a
-    pinhole 3 px wide, and an empty frame read `hole` 0. In figure 2 (a 120 by 180 px body with an 8
-    by 40 px gap, moved 0 to 32 px across and diagonally), the gap from 24 px on lies 5 px and more
-    from where either source frame has it in place (1.50 % in place alone), but whole figure motion
-    carries it: `hole` 0. In figure 3 (a body 90 px wide on legs in boots closing the gap below), a
-    half-open gap when moving 30 px lies 8 px and more beside where the parted frame has it (300 px
-    in place), but whole figure motion carries it: `hole` 0; with an 8 by 40 px band cut through the
-    moving body it reads `hole` 2.88 % (320 pixels) and `faults: ["outline", "hole"]`. In figure 4
-    (a 200 by 180 px still body with a 40 px square part and 14 px square hole moving 32 px), the
-    whole figure's motion is 0, so the first two readings leave the hole; it is one hole of each
-    source frame, alike and on its way 32 px between theirs, so it is paired: `hole` 0. In figure 5
-    (a body that stays, patterned, with a part on it and a hole through the part's middle, the part
-    moved from one source frame to the next, each frame between drawn exactly at its place): (i) the
-    checkpoint validator's frame: a body 200 by 180 px with stripes 3 px wide every 6 px (a lighter
-    colour by 40 levels), on a 260 by 220 px canvas, a part 24 px square with a hole 10 px square,
-    moved 32 px across: the whole figure's motion is 0 and the in-place reading leaves the hole
-    whole, 100 pixels or 0.28 % of the body (a motion read over the box round the hole would take
-    one that lays the stripes on themselves); the hole is one hole of each source frame, alike and
-    on its way, so it is paired: `hole` 0, and both made cells are kept as made, byte for byte. (ii)
-    A body 240 by 260 px on a 300 by 300 px canvas in five patterns (stripes 3, 2 and 6 px wide
-    every 6, 4 and 12 px running up and down; stripes 3 px wide every 6 px running across; checks 4
-    px square) at contrasts 15, 40 and 120, parts 24, 40 and 60 px square with holes 10, 17 and 25
-    px square: moved 32 and 48 px across and diagonally at `t` 0.5, and moved 16, 32 and 48 px
-    across and diagonally at `t` 0.25 and 0.75 over the 3 px stripes at contrast 40, every one of
-    these frames reads `hole` 0 (the moves listed in the test are those where a motion read over the
-    box round the hole takes the body's stillness, or the stripes laid on themselves, on some
-    pattern). Resampled to eight frames (`t` 0.25, 0.5 and 0.75 each way), parts of 24, 40 and 60 px
-    moved 32 px diagonally and the 24 px part moved 48 px over stripes at contrast 120 keep every
-    made frame, byte for byte. In figure 6 (a torso 120 by 260 px that stays, patterned in blocks 4
-    px square each lighter by its own whole number up to 200 levels, with an arm beside its right
-    edge: the upper arm and the forearm lie along that edge and are joined by the arm's outer side,
-    so the gap between arm and torso, 16 by 12 px, has the torso's edge on its left and the arm on
-    its other three sides; the arm reaches 48 px above and 52 px below the gap and moves 40 px down
-    from one source frame to the next), the gap lies where the arm covers it in the other source
-    frame, so the in-place reading leaves it, and the whole figure's motion is 0 (a motion read over
-    the box round it would take the torso's stillness); it is one gap of each source frame, alike
-    and on the arm's way, so it is paired: `hole` 0 at `t` 0.25, 0.5 and 0.75, and resampled to
-    eight every made frame is kept, byte for byte. The boundary, pinned by a test: a part 30 px
-    square moving 32 px across a body that stays, a hole 14 px square open through it in one source
-    frame and closed in the other, 8 px square in the frame between (half open): over a plain body
-    and over the 3 px stripes alike it reads `hole` 0.10 % (its 64 pixels) and both made cells are
-    given way to the nearer source frame, with `faults: ["hole"]`; the second source frame has no
-    hole on the part to pair it with. In figure 7 (a body 240 by 260 px on a 300 by 300 px canvas
-    that stays, in stripes 3 px wide every 6 px (a lighter colour by 40 levels) or plain, with a
-    plate on it (|u| < 24 and |v| < 28 px in its own axes) and a gap through the plate (|u| < 6, |v|
-    < 16, so 11 by 31 px on whole pixels); each frame between drawn exactly at its place in one
-    motion from one source frame to the next: the plate's centre moves across, and the plate turns,
-    grows or is sheared about it, or the plate swings from a point 100 px above its centre), (i) the
-    third checkpoint validator's frame: the plate turns 60 degrees as it moves 48 px over the
-    stripes. No motion of the whole figure carries the turned gap, and the in-place reading leaves
-    it whole, 0.55 % of the body; it is one hole of each source frame, alike and on its way, so it
-    is paired: `hole` 0, and resampled to four, and to eight (`t` 0.25, 0.5 and 0.75 each way),
-    every made frame is kept, byte for byte. The plate turned 90 degrees, grown 2 times and sheared
-    by 0.6 as it moves 48 px, and swung 45 degrees (its centre moving 76.5 px, within sqrt(2) times
-    52 plus 4, or 77.5 px, on this body), are kept the same way over the stripes; over the plain
-    body each reads `hole` 0 (plain, the plate swung 45 degrees is given way for `smear`, a reading
-    of its own). (ii) The plate turned 0 to 90 degrees, grown 1.1 to 2 times, or sheared by 0.15 to
-    0.6 as it moves 0, 24 or 48 px, or swung 10 to 45 degrees, over the stripes and over the plain
-    body at `t` 0.5, and turned as it moves over the stripes at `t` 0.25: all 125 frames read `hole`
-    0. (iii) The boundaries, over either body: the plate moving 48 px, drawn with its gap 16 by 40
-    px (1.9 times their area, where a quarter more is let through) it reads `hole` 1.04 %; with its
-    gap 18 by 18 px (its larger moment 2.8 times smaller over its area, where 1.3 times is let
-    through), 0.52 %; the plate drawn 12 px across its way, 0.55 %; the plate drawn where it is at
-    `t` 0.8 in a frame made at `t` 0.5 (14.4 px along its way, where 8.8 px is let through), 0.30 %;
-    the plate growing 2.2 times as it moves 48 px (the source frames' gaps more than 4 times apart
-    in area, where 4 times is let through), 0.55 %; the plate moving 80 px (its centre 80 px from
-    one source frame to the next, where 77.5 px is let through on this body), 0.55 %; and the plate
-    swung 60 degrees, its centre moving 100 px, 0.55 %. Each frame gives way to the nearer source
-    frame, with `hole` among its faults. In figure 8 (the same body with a plate 120 by 40 px on it
-    and a row of four holes 8 px square through the plate, 24 px apart, the plate moving 32 px down
-    from one source frame to the next), the frame between drawn exactly reads `hole` 0 and is kept
-    as made; so is the frame between with the row drawn a pixel taller, where a hole of one source
-    frame and the next but one of the other have their midpoint as near each of the made frame's
-    holes as its own two: the pairing takes the set that pairs the most holes, so each hole keeps
-    its own two. Drawn with one hole more, midway between two of the row's holes, or between the
-    last two, or past the row's end, or with one of the row's holes moved 12 px to a midway, the
-    frame between reads `hole` 0.10 % (the 64 pixels of one hole) and gives way to the nearer source
-    frame: each source frame's hole explains one hole of the made frame. Standing still, with the
-    row drawn a pixel taller in the frame between, the in-place reading gives the row's holes to the
-    source frames, and the frame between reads `hole` 0 and is kept as made; the frame with one hole
-    more midway is described with figure 12. In figure 9 (the same body with a plate on it and a row
-    of two, three or four holes 8 px square through the plate, 12 px apart, moving on a curved way
-    from one source frame (t 0) to the next (t 1): int(40 t + 20 t (1 - t)) px across and int(32 t)
-    px down at time t, the plate moving with the holes, or staying while the holes move through it;
-    with two holes it is the fourth checkpoint validator's frame), the frame between is drawn
-    exactly, at t 0.5: each of its holes lies 5 px beside the midpoint of where the two source
-    frames have that hole; 4 px and 0.1 of their distance (51 px), 9.1 px in all, are let through.
-    The first hole lies 1 px from the midpoint of the second hole in the first source frame and the
-    first hole in the second source frame: that pair of source holes is the cheaper for it, and
-    taken, it would leave the second hole with nothing to pair with. The set of pairs taken pairs
-    the most holes, so each hole keeps its own two: the frame between reads `hole` 0, and resampled
-    to four frames, both made cells are kept, byte for byte. This holds for two, three and four
-    holes, the plate moving or staying (with three and four holes, each hole but the last is
-    likewise cheaper with the next one's hole in the first source frame). Boundaries, pinned by a
-    test, with two and four holes, the plate moving or staying: with one hole more before the row,
-    on the first hole's way (it could take the first hole's two, but then the first and the second
-    cannot both keep theirs: each source frame's holes pair as many of the made frame's holes as
-    they number, and no more), the frame between reads `hole` 0.10 % (the 64 pixels of one hole) and
-    gives way to the nearer source frame; with the row's last hole shut in the second source frame
-    (it has nothing there to pair with), it reads 0.10 % and gives way. With both searches limited
-    to one step (`rife.HOLE_PAIR_STEPS` set to 1), neither finds a set within it, so neither hole of
-    figure 9's two-hole frame is paired: it reads `hole` 0.21 % (both holes, 128 pixels) and gives
-    way. In figure 10 (the same body with a plate 40 by 90 px on it and a column of three holes 8 px
-    square through the plate, 24 px apart, the plate moving 32 px down from one source frame to the
-    next; the middle hole shut in the second source frame), the frame between is drawn exactly at t
-    0.5, its holes 16 px down. Each of its holes lies against the next hole down in the first source
-    frame and the hole before it in the second: the in-place reading gives the frame between's first
-    and middle holes to the source frames (of the first it leaves only a strip 4 px high, thinner
-    than 5 px, which does not count; the middle one lies against the first source frame's last hole
-    and the second source frame's first hole), and leaves the last hole whole, which lies against
-    nothing in the second source frame, where the middle hole is shut. Those two take no pair; the
-    last hole pairs with its own two holes (the last hole of each source frame), and the frame
-    between reads `hole` 0 and is kept as made. The middle hole is one hole more than the second
-    source frame has, which the in-place reading takes for theirs because it lies within 4 px of
-    their holes: what the reading does not tell (see figure 12 and the sub-item on what it does not
-    read), pinned by a test. In figure 11 (the same body with a plate 105 px square on it; through
-    the plate a hole 8 px square that the first source frame and the frame between have in place and
-    the second source frame shuts, and beside it a hole 8 px square moving from (100, 100) to (152,
-    148), 52 px across and 48 px down; it is the fifth checkpoint validator's frame), the frame
-    between is drawn at t 0.5, the moving hole at its exact midpoint, 10 px from the hole in place:
-    within the moving hole's way (4 px and 0.1 of its 70.8 px, 11.1 px in all). The in-place reading
-    gives the hole in place to the source frames, so it takes no pair, and the moving hole pairs
-    with its own two; the frame between reads `hole` 0, and resampled to four frames both made cells
-    are kept, byte for byte; so are they with the hole in place kept by the second source frame
-    instead (open in the frame between and the second source frame, shut in the first). Figure 12 (a
-    body 200 by 260 px outlined in black on a 400 by 400 px canvas, moving whole from one source
-    frame to the next, with holes through it) pins what the reading does not tell: with a row of
-    four holes 8 px square, 24 px apart, the body moving 32 px down, and one hole more midway
-    between the middle two in the frame between, the second reading carries the row's holes to the
-    source frames without pairs, and the hole more pairs with one source frame's hole and the
-    other's next one, whose midpoint it is, reading `hole` 0 and kept as made (so is figure 8's row
-    standing still, drawn a pixel taller, with one hole more midway, where the in-place reading
-    gives the row to the source frames and the hole more pairs the same way, and figure 10's
-    column); with a gap 5 by 30 px, moving 48 px across and 48 px down (67.9 px), and an alike gap
-    10 px beside it in the frame between (5 px of the body between them), the second reading carries
-    the gap, while the gap more lies 10 px from the point at t 0.5 between the source gaps, within 4
-    px and 0.1 of their 67.9 px (10.8 px), pairing to read `hole` 0 either way, though outline
-    readings give this frame way to the nearer source frame; a gap more 11 px beside is off that
-    way, reading `hole` 0.29 % and giving way with `hole` among its faults, as does an 8 px wide gap
-    with its twin 13 px beside it (5 px of the body between them again), at 0.45 %. In the test on
-    triples alone (no frame), twenty alike holes, each with its own two holes and up to five more
-    pairs with holes of the source frames within three places of its own at seeded random costs,
-    have one set pairing every hole: each group of pairs sharing a hole is searched first for a set
-    pairing every hole, then, where there is none, for the set pairing the most, each search at most
-    5000 steps (`rife.HOLE_PAIR_STEPS`); the search for the set pairing the most, cheapest first,
-    runs past 5000 steps and would pair none, whereas the search for a set pairing every hole finds
-    one in 29 steps, pairing all twenty; where that search too runs past the steps, the other
-    answers, and here pairs none.
-- **A double outline, per made frame** (`rife.doubled`): Where RIFE's flow does not follow a line
-  (on drawn art, the top of a boot that one source frame tilts, showing the oval of its opening, and
-  the other plants flat, showing a straight band), it can fade the line out in place instead of
-  moving it. The made frame then shows that source frame's line, lighter, in the source frame's own
-  place, beside the line the made frame drew: a double outline. Its coverage is whole, so the ghost
-  screen (part coverage, alpha 0.1 to 0.9, in regions **5 px** thick) reads nothing; the faded line
-  is lighter than 70/255, so the dark count (`dark_excess`) adds nothing; the line is inside the
-  body, not on the coverage edge, so both outline readings (`outline_loss`, `outline_shift`, which
-  read the coverage edge) pass it; it has no enclosed transparent pixels, so `hole` reads 0. The
-  cross-fade reading names whole drawings blended where the made frame keeps under 60 % of the
-  source frames' strong edges in a window; a frame that moved most of a part and left one line faded
-  keeps its edges, and the cross-fade reading is a reading to look at, never a fault, in any case.
-  - `doubled`: `rife.doubled(made, a, b)` takes the made frame between source frame a and source
-    frame b, with no fraction needed. A frame's line is its solid pixels (alpha 0.5 and over) darker
-    by more than 50/255 (`rife.OUTLINE_SHIFT`, the same contrast the rank outline reading uses) than
-    its own luma closed by a square 2.5 % of the made frame's body height wide (`rife.DOUBLED_WIDE`,
-    0.025; off the solid body the luma counts as white). A dark stroke narrower than that window
-    goes in the closing and is a line; a dark fill wider than it stays and is no line. A pixel of
-    one source frame's line is left at part strength in the made frame when all of these hold: the
-    three frames are solid there; the other source frame draws no line within **4 px** of it
-    (`rife.DOUBLED_SHARED`, 4, a square neighbourhood): a line both draw is theirs at any strength;
-    the other source frame is lighter there than this line by more than 50/255; the made frame is
-    darker there than the other source frame by more than 50/255 (the line is still seen); and the
-    made frame is darker than the other by no more than 0.8 of the line's contrast (the line's
-    contrast is how much lighter the other source frame is than the line there; `rife.DOUBLED_PART`,
-    0.8), both at the pixel and at its darkest pixel within **2 px** (`rife.OUTLINE_REACH`, 2): no
-    line at full strength beside it, as there is beside the soft edge of a line the flow moved. Such
-    pixels count where they make a region **3 px** thick (opened by a 3 px square,
-    `rife.DOUBLED_THICK`, 3). Widened by **3 px**, those that touch make one run. A run's length is
-    sqrt(12) times the square root of the larger second moment of its pixels, which is a straight
-    run's own length. The reading is the longest run's length as a share of the made frame's body
-    height: 0 where the made frame has no solid body, or where the two source frames nowhere differ
-    by more than 50/255 inside all three bodies. It is read inside the box round where the source
-    frames differ, padded so that every pixel there reads as in the whole frame.
-  - Over **0.03** (`interpolation_quality.DOUBLED_WARN`, 0.03 of the body's height) the frame shows
-    a double outline: the fault `doubled`. `auto` takes the nearer source frame there and writes a
-    line in `warnings`; the line says the made frame left a line one source frame beside it draws at
-    part strength in its own place, over a run of the given share of its body high, a double
-    outline, and that the nearer source frame was taken there (`--between auto`). `rife` keeps it,
-    named. The report's `smear` rows carry `doubled` on every made frame.
-  - What is the source frames' own, kept (each a named bound): a line both source frames draw within
-    **4 px** of each other is theirs, at any strength in the made frame (a static line the flow
-    softened, a hem both draw with two lines); a line the made frame carries at more than 0.8 of its
-    contrast is that source frame's own drawing there (a light crease one source frame draws,
-    carried at its own strength, is kept); the soft edge of a line the flow moved lies within **2
-    px** of the line at full strength, so it is not read; a line left less than 50/255 darker than
-    what the other source frame shows there is not seen and not read; a dark patch wider than the
-    closing window is no line; a run 3 % of the body high or shorter is not a fault; and only pixels
-    where all three frames are solid are read, as part coverage is the ghost screen's.
-  - A line only one source frame draws, with no line of the other's within **4 px** (a crease that
-    comes or goes, an eyelid's line, a line a passing leg covers or uncovers), left at part
-    strength, is read the same way and is a double outline: the flow did not follow it and faded it.
-    This is a fault by the definition, not an exception. What the reading does not tell: a part the
-    made frame draws smeared along its way, where the smear reaches back over a line one source
-    frame draws there at part strength, reads as that line left. And lines left where one source
-    frame is not solid (on the silhouette's edge) are not read, so a cross-fade whose doubled lines
-    lie mostly on the silhouette's edge can read under the line.
-  - Where **0.03** sits: set by eye on drawn walks, between the frames seen with a line doubled (a
-    boot's top faded out where one source frame tilts it, beside the top the frame drew), which read
-    over it, and the frames seen as clean or only soft, which read under it. It is a reference, not
-    a measured optimum, and a frame near it is worth a look.
-  - Read only on the frames the alignment makes (`doubled` in each `smear` row). The jump repair of
-    `video-loop`, its eased retime and overlapped wrap (section 2) do not read it, and neither do
-    the versioned measures of `video-loop-compare` and `video-loop-repair`.
-  - Synthetic numbers (`tests/video/test_inbetween_doubled.py`): a figure on a 200 by 260 px canvas,
-    a coat over two legs in boots, outlined **3 px** in near-black, a hand beside the coat; the near
-    boot lifted 18 px in the first source frame and planted in the second. The boot's line is 0.69
-    darker than the boot's fill. The frame drawn between, with the first source frame's near-boot
-    lines laid over it at 0.45 of their strength: `outline_loss` 0, `outline_shift` 0, `ghost` 0,
-    `hole` 0, `crossfade` 0, no fault before; `doubled` 0.102 (the run's own length is the boot's
-    width). Resampled from two frames to four under `auto`, both made cells (1 and 3) take the
-    nearer source frame; under `rife` they are kept, named. The same with both source frames' lines
-    at half, and the frame whose colour is the plain blend of the two inside the drawing's coverage,
-    read over the line too. A crease the first source frame draws across the still near boot and the
-    second does not: left at 0.3, 0.45 or 0.6 of its contrast it reads `doubled` and gives way; left
-    at 0.25 it is lighter than 50/255 under the boot and reads 0; the frame that draws it, and the
-    frame that does not, read 0 and keep their bytes. Read 0 and delivered as the very frame made:
-    the drawing between; the same blurred (radius 1.5 px) or smeared along the step; a hand moving
-    60 px over the coat, drawn, blurred or smeared along its way (t 0.35 to 0.65); boots both source
-    frames draw with a second line; a hem both draw with two lines, softened to 60 % in the frame
-    between; a light crease one source frame draws, carried at its own strength. The bounds, where
-    each turns: left at 0.28 of its contrast the made frame there is 0.1960 darker than the boot,
-    just under 50/255, which is 0.1961, and reads 0; at 0.30 it is 0.2076 darker and is read; at
-    0.80 it reads, at 0.82 it is the source frame's own line and reads 0; with the boot moved 8 px,
-    the pixels of its old line that the reading keeps are too thin to hold a 3 px square, so the
-    opening by 3 px removes them and it reads 0; moved 9 px they hold one and it reads (0.092); a
-    dark patch 10 px square one source frame draws is no line, a stroke **3 px** wide is; left over
-    6 columns the run is 0.0294 of the body, under the line, over 7 columns 0.0343, over it. What it
-    does not tell: the hand smeared along its way from t 0.3 to 0.7 of its 60 px move reaches back
-    over the line the first source frame draws there and reads 0.063. The walker of
-    `tests/video/test_crossfade.py`, legs closing from 16 to 3 degrees: its drawing between, which
-    the cross-fade reading reads over its line in grey (the reason that reading is no fault), reads
-    `doubled` 0 in grey and in black outlines and keeps its bytes; its colour blended inside the
-    drawing's coverage reads 0.098 in grey and 0.37 in black and gives way. Legs closing from 10 to
-    5 degrees, the cross-fade's lines left inside all three silhouettes run 0.0195 of the body (the
-    rest of its doubled edge lies on the silhouette, where one source frame is not solid): under the
-    line, kept.
-- **What `auto` costs**: a frame replaced shows the nearer source frame, so the motion there
-  steps as filmed, up to half a frame off its time, and the loop shows fewer distinct drawings a
-  second than `rife` (but no melted one). A clip drawn on twos has a long step between drawings
-  everywhere, so it is replaced most; the frames that land on a small step stay RIFE's. The legs are
-  read for the beat only where a frame stands off its own time, costing nothing when every frame
-  stands on time. For each frame given way in a loop whose beat broke, the engine tries every other
-  fraction of `align.RETIME_T` (0.15 to 0.85 in steps of 0.05, fifteen fractions; the frame's own is
-  not made again) whose place stands within `BEAT_JOLT` = 0.25 beat of the frame's own time, nearest
-  its own fraction first, and makes each of those with RIFE. How many that is depends on how far the
-  legs move between the two source frames against one beat: about ten where the pair's step is about
-  one beat long, all fourteen others where it is much shorter than a beat. Fractions standing further
-  off are not made. Where a spread is taken, frames beside a run are moved off their own times and
-  made by RIFE. `--between-cache` keeps and reuses them like any made frame. The result: where the
-  beat breaks, the alignment runs RIFE several times over for each frame given way, and takes longer;
-  elsewhere it costs nothing more.
-- **Held drawings — a take to film again** (`retake`, reason `held-drawings`): a loop whose
-  clip shows each drawing for two or three frames has a gap between drawings two or three frames
-  wide. Played at its own rate that is limited animation, 12 or 8 drawings a second. Made longer,
-  or merely resampled, the frames in each gap are made across a step two or three times as long
-  as an every-frame clip's, and where the legs swap places inside it — the near leg passing behind
-  — no interpolator draws them: a flow model blends the two drawings into a ghost or a melted
-  shape, which `auto` replaces with the nearer source frame, and that drawing is held a frame
-  longer: the loop halts there. A better interpolator is not the fix; a take drawn every frame is.
-  - **The hold is the cut's**: `video-loop` measures it on the clip's steps as keyed, before any
-    anchor moves a frame, twice, and writes both into `strip.json` ([video
-    pipeline](video-pipeline.md) section 4): over the cut (`cycle_drawings`: `start`, `length`,
-    `steps`, `hold`, `drawings_per_second`, `contrast`, and a `why` where it was not read) and over
-    the whole clip (`drawings`: `hold`, `drawings_per_second`, `contrast`, `frames`). The alignment
-    reads the cut's (`source: "span"`, the cycle's drawings its frames at the cut's rate, the
-    clip's reading beside it under `clip`): a clip held for part of its length and drawn every
-    frame for the rest is held where it was cut, so a cycle cut from its every-frame part is not
-    named because the clip reads as held, and one cut from its held part is not passed because the
-    clip reads as drawn every frame. The cut's steps run from its first frame into the frame after
-    its last, which the cycle returns to, so a cut that starts mid-pair reads as the pairs it holds.
-    A cut of fewer than 12 steps (`held.SPAN_MIN_STEPS`, one window of the clip's reading) is not
-    read on its own: the clip's reading stands (`source: "clip"`), and the row's `span_why` says
-    why — as it does for a loop cut before the cut's record. Both are kept through a rebuild. The
-    cut frames themselves are not read while a record exists: `--anchor motion-auto` shifts each,
-    so a pair's repeat may no longer read as one; only a loop cut before either record is measured
-    on its own cycle, read as a ring (`source: "cycle"`).
-  - **The rule**: a loop is named when its cut is held (`hold` 2 or 3), the set's length leaves
-    it under **13 drawings a second** (`align.RETAKE_DRAWINGS_MIN`), and **one or more** frames
-    between its drawings were not made (`align.RETAKE_UNMADE_MIN`) — taken from the nearer source
-    frame (`auto`'s replacements, a made ghost's among them, every made time under `nearest`) or
-    made with a fault and kept (`rife`); a filmed ghost given way at a whole time is no frame
-    between drawings left unmade, and is named in `ghost_at` instead. Each loop row carries `drawings` and `retake` (the record, or `null`): `reason`,
-    `hold`, `source`, `drawings` (in the cycle), `drawings_per_second_filmed`,
-    `drawings_per_second` (at the set's length), `frames_per_drawing` (the gap, in frames of the
-    aligned loop), `unmade`, and the `limits`. The report's `retake` lists every such loop (`dir`,
-    `name` and the same numbers), a warning line names it ("film this direction again
-    (held-drawings) — …", by its directory where two loops share a strip name), and `video-set`
-    carries both into its record.
-  - **A filmed ghost with no clean frame beside it** (reason `filmed-ghost`): a ghost the screen
-    names at a time whose source frames on both sides are ghosts too (three in a row at a whole
-    time, two at a time between them) is delivered as filmed — no frame of the take shows the
-    drawing there, and nothing but a new take fixes it. A loop with **one or more** such cells
-    (`ghost_at` `kept: "no-clean-frame"`, `align.RETAKE_GHOST_KEPT_MIN`) is named whatever its
-    hold; a ghost `--between rife` kept beside a clean frame (`between-rife`) is the choice of
-    whoever aligned it and is not counted. Its numbers are under `ghost`: the cells `kept`, their
-    frames of `cycle.source/` (`sources`), the highest reading (`ghost_max`) and the screen's
-    `limit`, with `limits.ghost_kept_min`. Its line: "film this direction again (filmed-ghost) —
-    frame(s) 5 show source frame(s) 10 of cycle.source/, filmed ghosts (…), and the source frames
-    beside each are filmed ghosts too …".
-  - **One record per loop**: `retake` is one object (or `null`). `reason` is the first reason that
-    applies (order of reasons: `held-drawings`, `filmed-ghost`, `filmed-jump`, `seam-jump`,
-    `broken-beat`, `same-foot`), and `reasons` lists every one; the held-drawings numbers (`hold`,
+  - 的方式读出的方式相同：穿过腿的边缘而不是内部的带子到达外部
+    并且没有孔（大纲读数） 像以前一样阅读它的优势）； 孔内4 px内的一个孔
+    源框架在任何位置或整个图形的运动携带它的位置被读作该孔，
+    无论它是什么：在一排类似的孔中沿着行移动 就它们分开而言，
+    孔位于源框架孔的 4 个像素内，并被解读为它们（一排
+    四个孔 8 像素正方形，相隔 24 像素， 在沿着行移动 32 像素的盘子上）； 而在
+    的柱子中，三个孔间隔8个像素，24像素，在一块板上向下移动32像素，中间的孔关闭在
+    的第二个源框架中，在中间孔之间的框架中， 两个源的孔
+    帧，所以就地读取将其读作它们的，尽管它比第二个
+    源帧多一个孔（最后一个孔与它自己的两个孔对；保持帧之间的帧：图 10）。 一个
+    孔 配对的边界是源帧自己的：没有
+    超过 4 像素和 0.1 两个源帧的孔之间的距离（6 个 px 和 6 个
+    PX）的距离 48 像素 是 8.5 PX，其中 8.8 PX 被允许通过），或 1 个较大的
+    或比它们的两个更小，长达四分之一。 配对的边界是一个孔停止
+    是他们的，框架让位于更接近的源框架：一个孔与
+    源框架的孔（其面积超过其范围的四分之一，或其形状更多
+    比 1.3 时间超出他们的时间）； 在他们之间的一个洞里（离点更远 `t`
+    超过 4 像素和 0.1 他们的距离，就像一个盘子在它的路上拉了 12 像素，或者在它所在的地方画的
+    在 t 0.8 在 t 制作的框架中 0.5); 两个源帧的孔相距比平方（2）倍
+    到达和 4 个 PX (77.5 PX 上的主体 260 px: 一个中心移动 80 的板 px，或从其上方 100 px 处旋转 60 度的
+    ，其中心移动 100 px）； 和两个源帧的
+    孔，其面积相差超过 4 倍（板生长的 2.2 次数）。 一个差距只有一个
+    源帧有，即就地读取和整个图形的运动都没有
+    没有可配对和让路：一个间隙只有一个源帧打开（在另一个半处关闭）
+    在框架之间打开）在一个部分移动到一个停留的身体上，平坦或有图案（通过测试固定
+    ）。 读数不能告诉从一个带中的一个带子中的一个
+    源帧间隙中的覆盖范围：两者都显示出一个源帧的间隙，而在另一个中没有显示出一个源帧的间隙。
+    配对仅读取前两个读数留下的孔。 其中，每个源框架的孔
+    解释了一个：比源框架中的一个多于源框架的孔让位于，因为
+    的孔中的一个孔更多地与它们的板一起移动，在它们两个之间或经过 行的末端，或一排的
+    移动到中途（图 8）。
+    前两个读数留下的一个比源帧多的孔被读作它们的一个，它与一个源帧的孔和
+    的其他孔相匹配，其自身的孔在框架之间 前两个读数已经给出了
+    源帧（这些孔不带一对，因此它们的源孔是免费的）。 再一中途
+    一排静止的两个孔之间，或整个图形所携带的行之间，位于一个
+    源帧的孔和另一个的下一个放置的位置，并与它们配对（图 12；和图 1）
+    8 行静止不动，绘制一个更高的像素，中间有一个孔。 一个间隙的双胞胎
+    整个人物与 Gap 自己的两个位于 Gap 的路中配对； 距离间隙为 5 px
+    或更多（或第二次读数会将其取为间隙），它需要间隙的宽度
+    和 5 px 以在 4 px 范围内，并且 0.1 间隙移动的距离，因此只有一个狭窄的间隙移动到
+    一：间隙5 px宽移动67.9 px（48 px 和48 down），其 旁边有双 10 像素； 11 px
+    旁边，它让位，一个 8 px 宽的间隙，旁边有双 13 px 让位（图 12）。
+    在该框架上，大纲读数给出了框架的方式，读数自己。 半开口间隙
+    整个数字（图 3）由第二次读数保持。
+  - 只在对齐的帧上读取（`hole` 在每个 `smear` 行中）。
+    `video-loop`的跳跃修复，其重新计时和重叠包裹（第2节）没有读取它，
+    版本的测量也没有 `video-loop-compare` 和 `video-loop-repair`。
+  - 在 `tests/video/test_inbetween_hole.py` 的合成样例中，图 1（带轮廓的矩形
+    ，腿填充比70/255更暗，一根带腿侧的源框架 并排与其他
+    之间的间隙），通过其
+    远端读取`outline_loss` 0，具有8px宽和40 px之间的帧之间的框架。 `outline_shift` 11.3 %、`ghost` 0 和 `hole` 2.69 % (它自己的 320
+    像素作为身体的份额）； 整个图形的运动为 0，因此前两个
+    读数都没有显示带所在的间隙； 两个源帧的唯一封闭孔是手臂和身体之间的
+    间隙（320像素），制造的框架保持在原位，因此
+    就地读取了使框架的臂间隙 到源帧，它不需要一对；
+    波段由前两个读数留下，它唯一可能的一对，两个源帧的臂
+    间隙不适合：该频段位于距离 T 点的距离上的 25 倍 0.5 在这些间隙之间
+    比它的方式让它通过，它的颜色与他们的颜色相差 6 倍，是让
+    穿过的 6 倍，所以乐队没有对并且被读取 整体。 绘制的框架，臂间隙移动了 3 像素，
+    针孔宽 3 像素，空框读 `hole` 0。在图 2 中（A 120 x 180 px 主体） 8
+    40 px 间隙，移动 0 到 32 px，从 24 px 上的间隙位于 5 px 和更多
+    源帧的位置 （仅在 1.50 % 到位），但整个数字运动
+    携带它：`hole` 0。在图 3 中（在靴子中的腿上有一个 90 像素宽的腿，在靴子中的腿上的腿部宽度缩小了下面的间隙），
+    移动 30 px 时半开间隙位于分开框架的位置（300 px
+    到位），但整个图形运动承载它： `hole` 0； 通过
+    移动体切割 8 x 40 px 频段，它读取 `hole` 2.88 %（320 像素）和 `faults: ["outline", "hole"]`。 在图4
+    （A 200 x 180 px静止体，40 px方形零件和14 px方孔移动32 px）中，
+    整个图形的运动是 0，所以前两个读数离开孔； 它是每个
+    源帧的一个孔，它们在它们之间以 32 像素的速度行驶，因此它是配对的：`hole` 0。在图 5 中
+    （一个主体 保持，图案，上面有一个零件，一个孔穿过零件的中间，部分
+    从一个源帧移动到另一个源帧，每个帧之间的位置正好在它的位置绘制）： (i)
+    检查点验证器的 框架：200 x 180 px 的车身，每 6 px 宽 3 px（较浅的
+    颜色 40 级），在 260 x 220 px 画布上，部分 24 px 带孔10像素的正方形，
+    移动32像素：整个图形的运动为0，就地读数离开孔
+    整体，100像素或 0.28 身体百分比（在洞口周围的盒子上读取的运动将需要
+    一种将条纹铺在自己身上的）； 该孔是每个源帧的一个孔，与
+    相配，因此它是配对的：`hole` 0，并且两个单元都保持为 made，字节换字节。 (ii)
+    a 240 x 260 px 在 300 x 300 px 画布上 5 种图案（条形 3、2 和 6 像素宽
+    6、4 和 12 px 上下运行；条纹 3 px 宽，每 6 px 穿过；检查 4 个
+    px 正方形）在 15、40 和 120 对比中，第 24 部分， 40 和 60 px 方形带孔 10、17 和 25
+    PX Square：移动 32 和 48 像素 `t` 0.5，并移动 16、32 和 48 像素
+    对角线和对角线 `t` 0.25 和 0.75 在对比度 40 的 3 像素条纹上，每一个
+    中的每一帧读取 `hole` 0（测试中列出的动作是运动读取的运动
+    圆形孔的盒子在一些
+    图案上占据了身体的静止或自己放置的条纹）。 重新采样到八帧（`t` 0.25、0.5 和 0.75），24、40 和 60 像素的零件
+    对角线移动了 32 px，24 px 部分在条纹上移动了 48 px，对比度 120 保持每个
+    制作的帧，字节为字节。 在图 6 中（一个 260 px 的躯干 120，在块 4
+    px 每个打火机的整数，最多可达 200 级，右侧有一个手臂
+    边缘：上臂和前臂位于该边缘，并与手臂的外侧相连，
+    所以手臂和躯干之间的间隙，16 x 12 px，在其左侧有躯干边缘，将手臂放在
+    的其他三个侧面； 手臂在间隙上方达到 48 像素和下方 52 像素，并向下移动 40 像素
+    从一个源帧到下一个源帧），间隙位于另一个源中的手臂覆盖
+    帧的位置，因此就地读取离开它，整个图形的运动为 0（运动读取的运动
+    圆形的盒子会占据躯干的静止）； 它是每个源帧的一个间隙，类似于
+    和ARM的方式，因此配对：`hole` 0 AT `t` 0.25， 0.5 和 0.75 ，并重新采样到
+    每一个帧都被保留，字节换字节。 边界，通过测试固定：一个部分 30 px
+    方形移动 32 px 穿过一个物体，一个 14 px 正方形的孔在一个源中打开，一个 14 px 正方形通过它在一个源中打开
+    框架并在另一个框架中关闭， 框架中的 8 px 正方形（半开度）：在普通车身
+    和 3 个 PX 条带上，它读取 `hole` 0.10 %（其 64 像素）和两个单元都是
+    提供给更近的源帧，使用 `faults: ["hole"]`； 第二个源帧的零件上没有
+    孔来与之配对。 在图 7 中（一个主体 240 x 260 px 在 300 x 300 px 帆布
+    上保持，条纹为 3 px 宽，每 6 像素宽 3 像素（40 级较浅的颜色）或 平原，带
+    板上（|u| < 24 和 |v| < 28 px 轴）和间隙（|U| < 6，|V|
+    < 16， 所以 11 x 31 像素在整个像素上）； 在一个
+    中的每一帧之间，从一个源帧到下一个源帧的位置之间的每一帧：板的中心移动，板转动，
+    在它周围生长或被剪切，或者盘子从一个 在其中心上方的点 100 px 上，(i)
+    第三检查点验证器的框架：当它在
+    条带上移动 48 像素时，板材旋转 60 度。 整个图形没有运动的间隙，就地读数离开
+    整体，0.55%身体； 它是每个源帧的一个孔，同样在路上，所以它
+    配对：`hole` 0，并重新采样到四个，到八个（`t`） 0.25、0.5 和 0.75 各路），
+    每一个帧都被保留，字节换字节。 盘转90度，长2倍，
+    移动48px时，由0.6移动45度（其中心移动76.5） px，在 sqrt(2) 倍内
+    52 加 4 或 77.5 PX，在这个主体上，在条纹上保持不变； 在平原
+    主体每个读 `hole` 0（平板，盘子摆动 45 度是为 `smear` 提供的，它自己的读数
+    ）。 (ii) 板转 0 到 90 度，生长 1.1 至 2 次，或由 0.15 剪切至
+    0.6 当它在条纹上方和平原上方移动 0、24 或 48 像素或摆动 10 到 45 度时
+    身体在 `t` 0.5，并在它移动到条纹处时转动 `t` 0.25: 读取所有 125 帧 `hole`
+    0. (III) 边界，在任一体上：板移动 48 px，其间隙为 16 x 40
+    px （1.9 乘以其面积，其中四分之一允许通过） 读取 `hole` 1.04 %； 其
+    间隙18乘18（其较大的力矩2.8比其面积小，1.3时间让
+    通过）， 0.52 %; 盘子上画了12像素的盘子， 0.55 %; 绘制的板在它所在的位置
+    `t` 0.8 在一个框架中 `t` 0.5 (14.4 PX 沿途，在哪里 8.8 px 被允许通过）， 0.30 %;
+    生长的板块 2.2 移动 48 px 的次数（源帧的间隙相距超过 4 倍的区域
+    ，其中 4 次通过）， 0.55 %； 移动 80 像素的板（其中心 80 像素从
+    一源帧到下一帧，其中77.5 px在本体上通过，0.55 %； 和板
+    摆动60度，其中心移动100像素，0.55 %。 每一帧都让位于更近的源
+    帧，其中 `hole` 的故障中。 在图8中（同一个机体，其上有一个板120 x 40 px
+    和一排四个孔8 px正方形穿过板，相隔24 px，盘子向下移动32 px
+    从一个源帧到下一帧），绘制的帧精确地读取 `hole` 0 并保持
+    的制作； 与行绘制的帧之间的帧也是如此，其中一个源
+    框架的孔和下一个但另一个的中点接近于每个制作帧的
+    孔作为自己的两个：配对采用了对最多孔的一组，因此每个孔都保留了
+    自己的两个。 再用一个孔绘制，中间的两个孔之间，或在
+    的最后两个之间，或经过行的末端，或其中一个孔以 12 像素移动到中途，
+    中间帧测得 `hole` 为 0.10%（一个空洞的 64 像素），随后采用更近的源帧
+    帧：每个源 框架的孔解释了制作框架的一个孔。 静止不动，
+    行在帧之间绘制了一个更高的像素，就地读数为
+    源帧提供了行的孔，并且读取了`hole` 0 并保持原样； 带一个孔的框架
+    更多的中途描述了图 12。在图 9 中（同一体上有一个盘子，一排
+    的两个、三个或四个孔 8 px 正方形穿过板， 相隔 12 像素，以弯曲的方式移动
+    从一个源帧 (t 0) 到下一个 (t 1)： int(40 t + 20 t (1 - t)) px 和 int(32 t)
+    px 在时刻t，与孔一起移动的板，或在孔穿过它时停留；
+    有两个孔它是第四个检查点验证器的框架），帧之间绘制
+    准确地说，在 t 0.5：它的每个孔位于两个源
+    帧具有该孔的中点旁边 5 px； 4个PX和0.1的距离（51像素）、9.1 PX全部通过。
+    第一个孔位于第一个源帧中第二个孔的中点和第二个源框架中的
+    第一个孔：那对源孔对它来说更便宜，并且
+    采取，它将留下第二个没有任何配对的洞。 对组的一组对
+    的孔最多，因此每个孔都保留自己的两个：读取 `hole` 0 之间的帧，并将
+    重新采样到四帧 制作的单元格被保留，字节为字节。 这适用于两个、三个和四个
+    孔，板移动或保持（有三个和四个孔，每个孔但最后一个是
+    ，与第一个源框架中的下一个孔同样便宜）。 边界，由
+    测试固定，有两个和四个孔，板移动或停留：在行之前有一个孔，
+    在第一个孔的方式上（它可以采取第一个孔的两个，但是 第一个和第二个
+    不能同时保留它们：每个源帧的孔与
+    他们的数量，没有更多），读取 `hole` 0.10 %（一孔的 64 像素）和
+    之间的帧 更近的源框架； 随着行的最后一个孔在第二个源帧
+    中关闭（它没有任何配对），它读取 0.10 % 并让位。 两个搜索都将
+    限制为一步（`rife.HOLE_PAIR_STEPS`设置为1），既不在其中找到一个集合，因此
+    图9的两孔框架中的孔都没有配对： 读取 `hole` 0.21 %（两个孔，128 像素）并给出
+    方式。 在图10中（同一体，其上有一块40 x 90 px的板和一列3个孔8 px
+    正方形穿过板，相隔24 px，盘子从一个源帧向下移动32 px
+    下一个；中间的孔在第二个源帧中关闭），帧之间的框架正好在 T
+    0.5 处绘制，其孔为 16 px 向下。 它的每个孔位于第一个源
+    框架中的下一个孔，第二个孔位于第二个孔中：就地读数给出了帧之间的第一个
+    和中间孔到源帧（第一个它 只留下一条 4 px 高、更薄的
+    比 5 px 的条带，这不算；中间的 1 个位于第一个源帧的最后一个孔
+    和第二个源帧的第一个孔），并留下最后一个孔，它位于
+    在第二个源框架中没有任何东西，中间的孔是关闭的。 这两个人不采取一对；
+    最后一个孔与自己的两个孔（每个源帧的最后一个孔）配对，帧
+    读取`hole` 0之间并保持原样。 中间孔比第二个
+    源帧有，就地读取为他们的，因为它位于
+    的 4 px 内：读数不知道的内容（参见图 12 和它没有的子项目
+    读取），通过测试固定。 在图11中（同一个机身，上面有一个105 px正方形的板；通过
+    的板a孔8 px的正方形，第一个源帧和框架之间的框架与
+    第二个源帧 关闭，并在其旁边有一个孔 8 px 正方形，从 (100, 100) 移动到 (152,
+    148), 52 px 和 48 px; 它是第五个检查点验证器的 框架), 框架
+    在 T 0.5 处绘制，其精确中点的移动孔，距孔内 10 px 的位置：移动孔内的
+    在移动孔的方式（4 px 和 0.1 其 70.8 PX， 11.1 总数）。 就地阅读
+    为源帧提供了适当的孔，因此它不需要对，移动孔将
+    与其自己的两个对齐； 读取`hole` 0之间的帧，并重新采样到四个帧中都使
+    保持，字节为字节； 它们也是由第二个源帧
+    保留的孔到位的（在框架中和第二个源帧之间打开，在第一个源框架中关闭）。 图 12（A
+    200 x 260 px 在 400 x 400 px 画布上以黑色勾勒出来，将整个从一个源移动到另一个源
+    框架到下一个，有孔） 读数不告诉：与一排
+    4个孔8px正方形，相隔24 px，身体向下移动32 px，中间两个中的两个
+    在框架之间， 二次读数将行的孔带到
+    源帧中，没有对，该孔与一个源帧的孔和
+    的下一个，它的中点是 `hole` 0 并保持原样（图 8 的行
+    静止不动，绘制一个更高的像素，中间有一个孔，其中一个孔更中间，就地读取
+    将行提供给 源帧和孔多对相同的方式，图10的
+    列）； 间隙 5 x 30 px，移动 48 像素，向下移动 48 像素（67.9 像素），并在帧之间移动 48 像素和一个类似的间隙
+    10 像素 在它们之间的身体中），第二个读数带有
+    的间隙，而间隙更多地位于源间隙之间的点处，距离T 0.5点，4个
+    PX和 0.1的67.9 px (10.8 px)，配对读取`hole` 0，但轮廓
+    读数为更近的源帧提供了这种帧方式；
+    的差距为 11 像素，读取 `hole` 0.29 % 并在其故障中使用 `hole` 让路。 8 px 宽间隙
+    ，其旁边有双 13 像素（再次将身体之间的身体 5 px），在 0.45 % 处。 在对
+    的测试中单独（无帧）、二十个相似的孔，每个孔和多达五个
+    的孔，以种子随机成本在其自己的三个位置内对源帧的孔进行测试，
+    每一个孔都有一组配对：首先搜索一组共享一个孔的对
+    将每个孔配对，然后，没有，对于集合最多的集合，每个搜索最多
+    5000 步（`rife.HOLE_PAIR_STEPS`）；
+    搜索最便宜的集合，经过 5000 步的搜索，并且不会配对，而搜索一组配对每个孔的集合中，
+    一共 29 步，配对全部 20 步； 该搜索也超出了步骤，其他
+    回答，这里没有配对。
+- **a 双重轮廓，每个制造的frame** (`rife.doubled`)：其中rife流不遵循一条线
+  绘制的艺术，一个源框架倾斜的靴子的顶部，显示其打开的椭圆形，以及
+  其他植物平坦，显示出一条直带），它可以将线淡出到位，而不是
+  移动它。 制作的框架然后显示源帧的线条，更轻，在源帧自己的
+  位置，旁边的线上绘制的帧：双轮廓。 它的覆盖范围是完整的，所以 Ghost
+  屏幕（部分覆盖率，Alpha 0.1 到 0.9，在 **5 PX** 厚） 褪色线
+  比 70/255 轻，因此暗计数 (`dark_excess`) 不添加任何内容； 该线在
+  主体内，不在覆盖边缘，因此两个轮廓读数（`outline_loss`，`outline_shift`，
+  读取覆盖边缘）通过它； 它没有封闭的透明像素，因此 `hole` 读数为 0。
+  交叉渐变读取名称 整个图纸混合在一起，使框架保持在 60% 以下
+  源帧在窗口中的强边缘； 一个移动部分大部分并离开一行的框架
+  保持其边缘，交叉淡入淡出是一种读数，无论如何都不是故障。
+  - `doubled`：`rife.doubled(made, a, b)` 采用源帧 A 和源
+    帧 B 之间的帧，无需分数。 一帧的线是其实心像素（alpha 0.5 及以上） 较暗的
+    多于 50/255（`rife.OUTLINE_SHIFT`，与等级轮廓的对比度相同 用）比
+    自己的亮度由正方形2.5 百分比制造的框架的车身高度（`rife.DOUBLED_WIDE`，
+    ） 0.025; 固体，亮度为白色）。 比那个窗口更窄的黑暗笔画
+    进入结束并且是一条线； 一个比它停留的更宽的深色填充物，没有线。 的像素
+    当所有这些都保持时，一根源框架的线在制造的框架中以部分强度保留：
+    那里有三帧坚固； 另一个源帧在它的 **4 PX** 中不画线
+    (`rife.DOUBLED_SHARED`, 4, 一个方形的邻里)：一条线在任何强度上都是他们的；
+    另一个源帧比这条线更轻，比 50/255 多； 制作的框架是
+    比其他源帧更暗，比 50/255 多（线仍然看到）； 和
+    制造的框架比另一个更暗的线对比的 0.8（线的对比）
+    对比度是另一个源帧比那里的线轻多少； `rife.DOUBLED_PART`，
+    0.8），无论是在像素还是在 **2 PX** (`rife.OUTLINE_REACH`, 2) 中最暗的像素
+    在它旁边的全强度线，因为在一条线的软边缘旁边，流动移动。 这样
+    像素计数他们构成区域 **3 PX** 厚的地方（由 3 px 正方形打开，
+    `rife.DOUBLED_THICK`，3）。 由 **3 PX** 拓宽，触摸的人一跑。 跑步的长度是
+    sqrt(12) 是较大第二矩像素的平方根，它是一个直的
+    运行自身的长度。 读数是最长的运行长度，作为制作框架的主体
+    高度： 0 其中制作的框架没有实心，或者两个源帧没有任何地方与
+    相差 50/255 在所有三个体内。 它在源
+    帧不同的框内读取，填充以使那里的每个像素都像整个帧一样读取。
+  - over **0.03** (`interpolation_quality.DOUBLED_WARN`, 0.03的身体高度)
+    双重轮廓：故障 `doubled`. `auto` 获取更近的源帧并写入一个
+    线路中 `warnings`; 这条线说，制作的框架在它旁边留下了一条线源框架
+    零件强度，超过了其身体的给定份额，一个双
+    轮廓，并且更接近的源框架 （`--between auto`）。 `rife` 保留它，
+    命名。 报告的 `smear` 行在每个制作的帧上携带 `doubled`。
+  - 什么是源帧自己的，保留（每个指定的边界）：一条线两个源帧在
+    **4 px** 是他们的，在任何强度的框架中（静态线 流
+    软化，下摆都用两条线画）； 制作框架所携带的一条线超过 0.8 其
+    对比度下携带的线路上携带的一条线是源框架自己的绘图（一个光源框架绘制的光线折痕，
+    以自己的强度携带）； 流移动的线的软边位于 **2
+    px** 全强度线，所以不读； 一条小于 50/255 的线比
+    更暗，其他源帧显示没有看到和未读取的内容； 比
+    关闭窗口宽的黑暗补丁是没有线的； 高或短的 3% 的跑步不是故障； 并且只读取所有三个帧都是实心的像素
+    ，因为部分覆盖是幽灵屏幕的。
+  - 一条线只有一个源帧绘制，其他线条在 **4 px** 中没有其他线（
+    来或去的折痕，一个 眼睑线，一条通过腿覆盖或发现的线），留在
+    部分的强度，以相同的方式读取，并且是双重轮廓：流动没有跟随它并褪色。
+    这是一个故障定义，而不是例外。 读数不知道的部分：
+    制作的框架沿其方向绘制的部分绘制，其中涂抹在一根线上回到一根源
+    框架以部分强度绘制到那里，显示为左侧。 和剩下的线条
+    框架不是实心（在轮廓边缘）的线条没有被读取，因此双线
+    主要位于轮廓边缘的交叉淡入淡出可以在线下读取。
+  - 其中 **0.03** 坐落：在画线之间的画面上，用双倍的线条看到的画面之间设置
+    靴子的顶部逐渐消失在一个源框架倾斜的位置，在框架顶部绘制的画面旁边），上面写着
+    ，以及被认为是干净或只有软的框架，读到它下面。 它是一个参考，而不是
+    一个测量的最佳值，它附近的一个框架值得一看。
+  - 只在对齐的帧上读取（`doubled` 在每个 `smear` 行中）。
+    `video-loop`的跳跃修复，其缓和重定时和重叠包裹（第2节）不读它，
+    的版本化措施也没有读取。 `video-loop-compare` 和 `video-loop-repair`。
+  - 合成数字 (`tests/video/test_inbetween_doubled.py`)：200 x 260 px 帆布上的一个数字，
+    两条腿的外套，轮廓 **3 PX** 近黑色，一只手在外套旁边； 近
+    行李箱在第一个源框架中提升了 18 像素，并在第二个源框架中种植。 靴子的行是 0.69
+    比引导的填充更暗。 绘制的帧之间，第一个源帧的近引导
+    线在其强度的 0.45 上铺设：`outline_loss` 0，`outline_shift` 0， `ghost` 0、
+    `hole` 0、`crossfade` 0、无故障； `doubled` 0.102（运行自身的长度是引导的
+    宽度）。 在 `auto` 下从两帧重新采样到四帧，使单元（1 和 3）采用
+    更近的源帧； 在 `rife` 下，它们被保留，命名。 两个源帧的线条
+    的一半是相同的，其颜色是图纸覆盖范围内的两者的普通混合的帧，
+    也读取了该线。 a 折痕 第一源帧横跨 still 附近的静止位置，而
+    第二不：留在 0.3, 0.45 或 0.6 它读到它的对比 `doubled` 让位； 左
+    在 0.25 它比 50/255 在引导下，读数为 0； 绘制它的框架，以及
+    帧。 读取 0 并作为制作的框架交付：
+    绘图之间； 相同的模糊（半径 1.5 PX）或沿台阶涂抹； 一只手在外套上移动
+    60 px，沿其方向绘制、模糊或涂抹（t 0.35 到 0.65）； 引导两个源
+    帧用第二条线绘制； 下摆都用两条线画，在框架
+    中软化到 60%； 一个光源框架绘制出一个轻微的折痕，以它自己的强度携带。
+    每转的边界：左边的 0.28 的对比 made frame 有 0.1960 比引导更暗，
+    就在 50/255 下，即 0.1961，读数为 0； 在 0.30 中，0.2076 更暗，被读取； 在
+    0.80 读取，在 0.82 是源帧自己的行，读数为 0； 引导移动8 px，
+    读数保留的旧线的像素太薄，无法容纳 3 px 的正方形，因此
+    开口 3 px 将其移除，读数为 0； 移动了 9 像素，它们持有 1 个并读取 (0.092)； a
+    黑暗补丁 10 px 方形一源帧绘制是无线的，一个笔划 **3 px** 宽是； 剩下的
+    6列运行的是0.0294的主体，线下，超过7列0.0343，在它上面。 它的
+    没有说出什么：手上的手涂抹在从 t 0.3 到 0.7 的 60 px 移动中，到达返回
+    的线路 第一个源帧绘制并读取 0.063。
+    `tests/video/test_crossfade.py`的行走者，从16度到3度的双腿闭合：它的绘图之间，
+    交叉渐变读数在其线上读取的是灰色的线（原因是读数为NO 故障），以灰色和黑色轮廓读取
+    `doubled` 0 并保留其字节； 它的颜色混合在
+    绘图的覆盖范围是 0.098 在灰色和 0.37 在黑色和让位。 腿从 10 到
+    5度，所有三个轮廓内的交叉淡化线条运行身体的0.0195（
+    其余的双边边缘位于 轮廓，其中一个源帧不是实心的：在
+    线下，保存。
+- **WHAT `auto` 成本**：被替换的帧显示较近的源帧，因此有
+  拍摄的步骤，最多半帧的时间，循环显示更少的不同图纸
+  第二比 `rife` （但没有融化的之一）。 绘制在两张之间的剪辑在图纸之间有很长的一步
+  ，所以它被替换最多； 落在小步上的框架保持活力。 腿是
+  读取的，仅在帧与自己的时间对立时读取，当每一帧
+  准时站立时，不花费任何成本。 对于节拍中断的循环中的每个帧，引擎会尝试所有其他
+  `align.RETIME_T` 分数（0.15 到 0.85 0.05，十五分数；帧本身是
+  ，其位置位于`BEAT_JOLT` = 0.25 时间，最近的
+  自己的分数首先，并使每个人都很普遍。 有多少取决于
+  腿在两个源帧之间在一拍之间移动的距离：大约十个，这对的步长大约是
+  一拍长，其他十四个比节拍短得多。 不制造更远的部分
+  OFF。 在进行点播的地方，跑步旁边的帧被移出自己的时间和由 Rife 制作的
+  。 `--between-cache` 像任何制造的框架一样保留和重复使用它们。 结果：
+  节拍中断，对齐的每一帧对齐数次，需要更长的时间；
+  在其他地方，它的成本不高。
+- **HELD 图纸 — 拍下 ** (`retake`, 原因 `held-drawings`)：
+  剪辑 显示两张或三帧之间的图纸之间有一个间隙的两帧或三帧
+  宽。 以其自身的速度播放，即有限的动画，每秒 12 或 8 幅图纸。 做得更长，
+  或只是重新采样，每个间隙中的框架的长度是每帧夹子的两到三倍长的
+  ，并且腿在其中交换位置 - 近腿在后面经过
+  — 没有插值器绘制它们：流模型将两幅图纸混合成一个鬼魂或熔化的
+  形状，`auto` 将其替换为更近的源帧和该图纸 保持帧
+  更长：环路停在那里。 更好的插值器不是解决方案。 每帧都画一个。
+  - ** 是切割的S**：`video-loop` 将其按键控的步进测量
+    anchor 将一个帧移动两次，并写入 `strip.json` ([VIDEO
+    管道](video-pipeline.md) 第4节：过切（`cycle_drawings`：`start`，`length`，
+    `steps`、`hold`、`drawings_per_second`、`contrast`和`why` 读取）并在
+    整个剪辑（`drawings`: `hold`, `drawings_per_second`, `contrast`, `frames`)。 对齐
+    读取切割（`source: "span"`，循环的绘图以切割速率显示，
+    剪辑在其下方的读数 `clip`）：一个夹子固定在它的部分长度和每个
+    框架被剪切的地方被保留在它被切割的地方，所以从它的每个框架部分切割的循环不是
+    ，因为剪辑读取 保持，并且从其保持部分的切割中没有通过，因为
+    剪辑读取为每帧绘制的内容。 切割的步骤从它的第一个帧进入到
+    的最后一个帧，循环返回到它的最后一个帧，因此从中间对开始的切割会显示为它所持有的对。
+    少于 12 步的切割（`held.SPAN_MIN_STEPS`，剪辑读取的一窗口）不是
+    自己读取的：剪辑的阅读架 (`source: "clip"`)，以及该行的 `span_why` 表示
+    WHY — 就像在切割记录之前的循环切割一样。 两者都是通过重建来保存的。
+    切割帧本身不被读取，而记录存在：`--anchor motion-auto` 每一个，
+    使一对的重复可能不再是 1； 仅在任一记录之前测量
+    的回路切割，读作环 (`source: "cycle"`)。
+  - **The rule**: 保持切割时的循环命名（`hold` 2 或 3），集合的长度离开
+    它在 **13 下绘制 A 秒 ** (`align.RETAKE_DRAWINGS_MIN`) 和 **ONE 或 More** 帧
+    其图纸之间没有制作 (`align.RETAKE_UNMADE_MIN`) — 取自较近的来源
+    框架（`auto` 的替代品，其中包括一个 Made Ghost，每次都在 `nearest` 下进行）或
+    有故障并保持（`rife`）； 一个拍摄的幽灵一直是没有框架的
+    在未制作的图纸之间，并在 `ghost_at` 中命名。 每个循环行都携带 `drawings` 和 `retake`（记录，或 `null`）：`reason`，
+    `hold`、`source`、`drawings`（循环中）、`drawings_per_second_filmed`、
+    `drawings_per_second`（在集合长度处），`frames_per_drawing`（间隙，以帧为单位
+    对齐的环路、`unmade` 和 `limits`。 报告的 `retake` 列出了每个这样的循环 (`dir`,
+    `name` 和相同的数字），一条警告线命名它（“再次拍摄这个方向
+    （HELD-DRAWINGS） — …”，按两个循环共享条带名称的目录）和 `video-set`
+    将两者纳入其记录。
+  - **A拍摄的幽灵在IT**（原因`filmed-ghost`）旁边没有干净的框架：一个鬼屏幕
+    两边的源帧也是鬼的时候的名字（一个整体的连续三个
+    时间，在它们之间一次两个）作为拍摄交付 - 没有拍摄的框架显示
+    在那里画画，只有一个新的东西才能解决它。 具有 **one 或 More** 此类单元的循环
+    (`ghost_at` `kept: "no-clean-frame"`, `align.RETAKE_GHOST_KEPT_MIN`)
+    持有； 一个幽灵 `--between rife` 放在一个干净的框架旁边 (`between-rife`) 是选择
+    谁对齐它，不计算在内。 它的数量在 `ghost` 下：单元 `kept`，他们的
+    `cycle.source/` (`sources`)、最高读数 (`ghost_max`) 和屏幕的帧数
+    `limit`，带`limits.ghost_kept_min`。 它的线：“再次拍摄这个方向（电影幽灵）——
+    框架 5 显示 Cycle.Source/Source/Source/Source Frames (S) 的源帧 10 和 Source Frames
+    旁边还有拍摄的鬼魂……”。
+  - **ONE 每个 Loop** 记录：`retake` 是一个对象（或 `null`）。 `reason`是第一个原因
+    适用（原因顺序：`held-drawings`、`filmed-ghost`、`filmed-jump`、`seam-jump`、
+    `broken-beat`、`same-foot`）和`reasons`每一个列出； 持有图数（`hold`，
     `source`, `drawings`, `drawings_per_second_filmed`, `drawings_per_second`, `frames_per_drawing`,
-    `unmade`) stand at the top level of the `retake` record, as before (only where `held-drawings`
-    applies), details stand under each reason's snake_case key (`ghost` only where `filmed-ghost` does;
-    `filmed_jump` with `steps`, `at`, `whole`, `legs`, `remedy`; `seam_jump` with `steps`, `at`, `whole`,
-    `legs`, `remedy`; `broken_beat` with `jolt`, `gap`, `over`, `named`, `remedy`; `same_foot` with
-    `order`, `twice`, `clip`, `remedy`), and `limits` carries each one's (`screen_jump`, `screen_alone`,
-    `screen_rows` for `filmed-jump` and `seam-jump`; `beat_jolt` for `broken-beat`; `lift_min`,
-    `lift_cells`, `down_max` for `same-foot`). `remedy` says what is likely to fix it: "retake" (film the
-    direction again) where every cut of the clip that reads steps the same foot twice; "recut" (cut the
-    loop again from the same clip) where some cut alternates; "recut-or-retake" for `seam-jump` (another
-    cut of the clip may close on a pose it holds; a new take may not need the cut to close there), for
-    `filmed-jump` (where the clip films another cycle without the jump, a cut of the same clip from there
-    removes it; where it does not, a new take does), for a broken beat (another cut may land its times on
-    frames RIFE can make; a new take may not need them made) and for the same foot where the clip's cuts
-    were not read. Under `--between nearest` a broken beat is recorded in `beat` but is no reason (that
-    choice takes the nearer frame on purpose). Each reason has one warning line, which replaces the
-    earlier separate beat and same-foot lines, and the report's `retake` list carries these loops like
-    the others. A held loop that also keeps a ghost reads `reason: "held-drawings"` with `filmed-ghost`
-    among its `reasons`, with a line for each reason, one new take fixing both. Python callers:
+    `unmade`) 站在`retake`记录的顶层，如以前（仅限`held-drawings`
+    适用），详细信息位于每个原因的 snake_case 密钥下（仅 `ghost` 仅在 `filmed-ghost` 所在的地方；
+    `filmed_jump`带`steps`，`at`，`whole`，`legs`， `remedy`； `seam_jump`与`steps`、`at`、`whole`、
+    `legs`、 `remedy`； `broken_beat`与`jolt`、`gap`、`over`、`named`、`remedy`； `same_foot` 带
+    `order`、`twice`、`clip`、`remedy`）和 `limits` 携带每个人的（`screen_jump`、`screen_alone`、
+    `screen_rows` 用于 `filmed-jump` 和 `seam-jump`；`beat_jolt`用于`broken-beat`；`lift_min`，
+    `lift_cells`， `down_max` 用于 `same-foot`)。 `remedy` 说出可能修复它的内容：“重新拍摄”（再次拍摄
+    方向），其中读取的夹子的每个剪辑都踩到同一个脚两次； “重新切割”（从同一个剪辑中再次剪下
+    循环），其中一些切割交替； `seam-jump`的“recut-or-retake”（另一个
+    剪辑的剪辑可能会关闭它所持有的姿势；新的剪辑可能不需要剪切到那里），用于
+    `filmed-jump`（剪辑在没有跳跃的情况下拍摄另一个循环，从那里的相同剪辑的剪辑
+    将其移除；如果没有，则新的拍摄结果）
+    框架可以制造；新的拍摄可能不需要它们），并且对于夹子的切割的同一脚
+    未读取。 在 `--between nearest` 下，`beat` 中记录了一个中断的节拍，但没有理由（
+    选择故意占用更近的帧）。 每个原因都有一条警告线，它取代了
+    早期的单独节拍和同脚线，报告的 `retake` 列表带有
+    的这些循环。 一个保持幽灵的保持循环在其 `reason: "held-drawings"` 中使用 `filmed-ghost`
+    读取 `reasons`，并且由于每个原因，一个新的 Take 修复两者。 Python 调用者：
     `align.retake(..., beat=None, feet=None, screen=None)`, `align.RETAKE_JUMP_REASON`,
     `align.RETAKE_SEAM_REASON`, `align.RETAKE_BEAT_REASON`, `align.RETAKE_FEET_REASON`, `align.REMEDIES`.
-  - **Not named**: a held loop at its own length (nothing is made: on twos it plays at 12 a
-    second, as filmed), a held loop whose made frames all kept their outline, a held loop squeezed
-    to 13 drawings a second or more (its drawings come closer than on twos), a loop drawn every
-    frame with a replaced frame whose beat does not break (one soft step, not a gap the take cannot
-    fill; if replaced frames break the beat under `--between auto`, it is now named `broken-beat`),
-    and under `--between nearest` a broken beat (recorded in `beat`, but no reason).
-  - **Exit code and words** (both reasons): the set is still aligned and written (`applied: true`, exit 0) — the
-    loop is the best this take allows, and the caller decides: a pipeline with a retake budget
-    films that direction again and aligns the set anew; one without delivers it with the warning.
-    Nothing passes quietly: the line is on stderr and in `warnings`, and `retake` is the
-    machine-readable reason.
-  - **Why 13**: a clip on twos shows 12 drawings a second. At that rate or slower each frame not
-    made is a drawing held a frame longer at the moment the legs cross, which reads as a halt; a
-    line a little above 12 keeps a cut that is not all pairs, or a cycle made a frame or two
-    longer, on the same side. The lines are references, not measured optima, and a loop near them
-    is worth a look either way.
-- **Foot strike**: each loop is then turned to start as a heel lands (`align.foot_strike`), read
-  off one signal smoothed 1-2-1 — never off the frame's top edge, which a long ear, a hat's
-  point or an antenna owns and which flops on its own rhythm:
-  - `stride` — a side or diagonal walk: the width of the foot band (the lowest 8 % of the frame)
-    is widest as the front heel lands.
-  - `reach` — a front or back walk, whose feet pass one behind the other: the foot nearer the
-    viewer is drawn lowest, and lowest when the feet are furthest apart, so the lowest solid row is.
-  - `body_low` — a body with no legs to read: its top line lowest, the top line being the first
-    row whose longest solid run is at least half the frame's widest, so a narrow ear or antenna is
-    passed over.
+  - **NOT 命名**：一个保持自身长度的循环（没有做：两个在两个A上播放
+    第二，拍摄时），一个固定的环，其制作的框架都保持了轮廓，一个保持环将
+    挤压到 13 幅图纸（它的图纸比两张更接近），一个循环绘制 每个
+    帧的节拍不中断（一个软的步骤，不是一个间隙，不能
+    填充；如果替换的帧在`--between auto`下打破节拍，现在命名 `broken-beat`)、
+    和 `--between nearest` 下的一个破损的节拍（记录在 `beat` 中，但没有理由）。
+  - **exit 代码和 words** （两个原因）：该集仍然对齐和写入（`applied: true`，退出 0）
+    循环是最好的，来电者决定： 一条带有重拍预算的管道
+    电影再次定向并重新对齐； 一种没有发出警告的情况下交付它。
+    没有任何东西悄悄地通过：该线路在 stderr 和 `warnings` 中，而 `retake` 是
+    机器可读的原因。
+  - **WHY 13**：两张剪辑每秒显示 12 幅图纸。 在这个速度或速度下，每帧不是
+    是在腿交叉的那一刻保持一帧更长的画面，读作停机； 略高于 12 的
+    线可保持不是所有对的切割，或者在同一侧使一帧或两个
+    的周期更长。 这些线是参考，而不是测量的 Optima，它们附近的一个环
+    值得一看。
+- **FOOT Strike**：然后将每个回路转为脚跟着地（`align.foot_strike`），读取
+  信号平滑 1-2-1 — 切勿离开框架的顶部边缘，长耳朵、帽子的
+  点或天线拥有，并根据自己的节奏翻转：
+  - `stride` — 侧面或对角行走：脚带的宽度（框架的最低 8%）
+    在前跟着地时最宽。
+  - `reach` — 前方或后行，其脚从另一侧经过：脚靠近
+    查看器的绘制最低，当脚距离最远时最低，因此最低的实线是。
+  - `body_low` — 没有腿的身体：它的顶线是第一个
+    行的最长实心运行至少是框架最宽的一半，因此窄耳或天线是
+    过去了。
 
-  With a view (`--view`, below) the view picks the signal, and the swings only say whether there
-  are legs to read: a side or diagonal view turns on `stride` where the foot band swings by 15 %
-  of the body's height or the lowest row by 1.5 %; a front or back view turns on `reach` where the
-  lowest row swings by 1.5 %. A short-legged figure's swings mislead a threshold either way: from
-  the front its foot band widens past 15 % as the foot behind lifts out of the band, mid-step, and
-  from the side a short step opens the feet by less than 15 %. Without a view the picture alone
-  says: `stride` where the foot band swings by 15 % or more, else `reach` where the lowest row
-  swings by 1.5 %, else `body_low` (and the report says no view was given). A loop with a view and
-  no legs to read has `foot_why` with both swings.
+  使用视图（`--view`，下图）视图选择信号，波动仅说明是否存在
+  是否需要阅读腿：侧面或对角线打开 `stride`，脚带摆动 15%
+  1.5 % 的身体高度或最低行； 前视图或后视图打开 `reach`，其中
+  1.5 % 的最低行摆幅。 无论哪种方式，一个短腿人物的摆动误导门槛：
+  前脚带宽度超过 15%，因为后面的脚从带中抬起，中步和
+  从侧面看，一小步将脚打开不到 15%。 没有视图的图片
+  说：`stride` 脚带摆动 15% 或更多，否则 `reach` 最低行
+  1.5 %，否则 `body_low` 的波动（报告说没有给出意见）。 一个带视图的循环和
+  没有腿可以阅读具有两个摆动的 `foot_why`。
 
-  A body that hardly bobs still turns on its legs; the body's bob is read only where there are
-  no legs. The loop row says which (`turned_on`) and the two swings (`stride_swing`,
+  一个几乎没有跳动的身体仍然在转动它的腿； 身体的鲍勃在有的地方只读
+  没有腿。 循环行表示哪个（`turned_on`）和两个摆动（`stride_swing`，
   `reach_swing`).
-- **The same foot in every view** (`--view`, one per `--loop-dir` in order: `front`, `back`, or
-  `side|front_diagonal|back_diagonal@right|left` for the way it faces; `video-set` passes each
-  item's own): a walk lands twice a cycle, half a cycle apart. Each loop starts as the same own
-  foot lands (`--start-foot`, default right), told apart by how the view draws the feet
-  (`align.strike_foot`; which own side is where is `handedness.placement`):
-  - front or back (`depth`): the feet are side by side in the picture, the one nearer the viewer
-    drawn lower. From the front the landing foot is the one stepping toward the viewer, the
-    lower; from the back it is the one stepping away, the higher.
-  - side or diagonal (`shade`): the feet are one in front of the other, so the picture cannot
-    place them, but the far leg is drawn in shade. At the strike where the front foot is the
-    lighter against the back one, the near leg is in front.
+- ** 在每个 view** 中相同的脚（`--view`，每个 `--loop-dir` 按顺序 1 个顺序：`front`， `back`，或
+  `side|front_diagonal|back_diagonal@right|left` 面向的方式； `video-set` 每一次都通过
+  项目自己的）：一次步行着陆两次，相隔半个周期。 每个循环以相同的方式开始
+  脚踏地（`--start-foot`，默认右侧），通过视图如何绘制脚来分辨
+  （`align.strike_foot`；哪一边是`handedness.placement`）：
+  - 正面或背面（`depth`）：双脚并排在图片中，更靠近查看器的一只脚
+    绘制较低。 从前面起落脚是一步朝向观众的步伐，
+    降低； 从后面是一步，越高。
+  - 侧面或对角线（`shade`）：双脚是一根，所以图片不能
+    放置它们，但远处的腿是在阴凉处绘制的。 在前脚是
+    背部较轻，近腿在前面。
 
-  The cue must follow the step — its once-a-cycle swing (first harmonic) at least a quarter of
-  its spread over the cycle, or it is the drawing's own flicker — and, averaged over each strike
-  frame and its two neighbours, the two strikes must differ by 0.025 in luma (shade,
-  `align.SHADE_MARGIN`) or 1 % of the body's height (depth, `align.FOOT_MARGIN`); otherwise the
-  foot is not named and `foot_why` starts **`low-margin`** (with the margin and the bar). A view seen
-  from behind a diagonal can shade its legs too evenly for this, and is then left unnamed rather than
-  guessed. The shade's bar is set from drawn walks whose feet were checked by eye: it lies above the
-  margins at which the shade named a foot wrong and under those at which it named one right. A foot
-  named wrong turns the loop half a cycle off with nobody asked; a foot left unnamed costs one look
-  (a person or a vision call, `unnamed_feet` below), so a margin near the bar is left for the look.
-  A loop row carries `view`, `start_foot` and `foot` (the cue, the strikes, their values, the
-  margin, the feet); a loop whose foot is not named starts on its larger strike with
-  `start_foot: null` and `foot_why`, and the report's `warnings` say so — a set whose loops do
-  not all name their foot may not start on one foot. Without `--view` no foot is named and the
-  report says that once. A character drawn without shading on the far leg leaves its side and
-  diagonal views unnamed; mirroring a loop afterwards (a left view made from a right one) swaps
-  its own feet. Every loop row says who named its foot: `start_foot_source` `"engine"` (the view's
-  cue), `"given"` (`--foot`, below) or `null` (nobody), and `strikes` — its two strikes as frames of
-  the rebuilt `cycle/`, the larger first.
-- **A foot the engine cannot name is told, one loop at a time**: each loop whose foot is not named
-  — its view's cue does not follow the step, parts the strikes by less than the margin
-  (`low-margin`), or there are no legs to read — is listed in the report's **`unnamed_feet`**:
-  per loop `dir`, `name`, `view`, `foot_why`,
-  `candidates` (the two strikes: `strike` 0 and 1, `frame` in `cycle/`, `path` to that frame; the
-  first is the frame the loop now starts on, the second half a cycle on) and `settle` (the two
-  `--foot` arguments). Whoever looks — a person, the agent, or a vision call shown the two frames —
-  says which own foot lands on the first candidate, and that comes back as
-  **`--foot <loop>=left|right`** (repeatable; `<loop>` is named as for `--cycles`: the `--loop-dir`,
-  its strip's name, its directory's name, or a `video-set` item's name). That loop alone starts as
-  `--start-foot` lands — on the first candidate if it is that foot, half a cycle on if it is the
-  other — and every other loop comes out byte for byte as it would have. The row records
-  `start_foot_source: "given"`, `foot_given` (the feet at the two strikes) and, where the engine had
-  not named it, `foot_unnamed_why`; the report records `feet_given`. A foot given for a loop the
-  view did name is still taken, and where it disagrees the row carries `foot_disagrees` (the cue's
-  reading) and a warning says so. A `--foot` that names no loop, two loops, or something other than
-  `left`/`right` is refused before anything is rewritten. The answer is about the loop as filmed —
-  the strikes are read from `cycle.source/` resampled again — so it holds for every later alignment
-  at the same length, and like `--cycles` it is not remembered: the next alignment needs the same
-  `--foot`. The algorithm that names feet is not changed by it.
-- **Rebuilt in place**: `cycle/`, `<name>.strip.png` / `.strip.json`, `.gif`, `.webp` are rewritten at the
-  loop's own cell rules (`cell_height_cap`, body-height target, anchor), at the loop's frame rate, so the
-  aligned cycle lasts L*/fps seconds. `strip.json` gains `cycle_align` (`from`, `to`, `between`, `taken`,
+  提示必须跟随步骤——它的每循环一次（一阶谐波）至少四分之一
+  它在整个周期中的分布，或者它是绘图自己的闪烁 - 并且，在每次罢工中平均
+  框架及其两个邻居，两次打击必须在亮度中以 0.025 的不同而不同
+  `align.SHADE_MARGIN`) 或身体高度的 1%（深度，`align.FOOT_MARGIN`）； 否则
+  脚没有命名，`foot_why` 启动 **`low-margin`**（带边距和条形）。 从对角线后面看到的
+  的视图可能会使它的腿太均匀地遮住它，然后将其留给未命名而不是
+  猜测。 阴影的酒吧是从用眼睛检查脚的绘制步行道设置的：它位于
+  边缘上方，在该边缘上，阴影被命名为错误的脚，在它命名为一个右侧的那些下方。 一只名为 Wrong 的脚
+  将循环关闭半个周期，没有人问； 一只脚未命名的成本一看
+  （一个人或一个愿景电话，下方 `unnamed_feet`），因此在酒吧附近留出一个边距以供查看。
+  a 循环行携带 `view`、`start_foot` 和 `foot`（提示、罢工、它们的值、
+  边距， 脚）； 一个没有命名的循环开始于其较大的打击时使用
+  `start_foot: null` 和 `foot_why`，并且报告的 `warnings` 是这样说的——一个循环
+  并非所有名称他们的脚都不能以一只脚开始。 没有 `--view` 没有命名脚，
+  报告说一次。 远腿上没有阴影的字符离开它的一侧和
+  对角线视图未命名； 之后镜像一个循环（由右侧的左视图）交换
+  自己的脚。 每个循环行都说谁命名了它的脚：`start_foot_source` `"engine"`（视图的
+  提示），`"given"`（`--foot`，下面） 或 `null`（无人）和 `strikes` — 作为
+  的框架，重建的 `cycle/` 的两个罢工，较大的第一个。
+- **a foot 引擎无法命名，一个循环在 time**：每个循环的脚没有命名为
+  — 其视图的提示不遵循 步骤，将击中的次数小于 margin
+  (`low-margin`)，或者没有腿可读 - 列在报告的 **`unnamed_feet`**：
+  每个环 `dir`，`name`， `view`、`foot_why`、
+  `candidates`（两次罢工：`strike` 0 和 1） `frame` 在 `cycle/` 中，`path` 到该帧；
+  首先是循环开始的帧，后半段循环开启）和 `settle`（两个
+  `--foot` 参数）。 无论谁看——一个人、代理人或视觉电话显示这两个框架——
+  说哪个自己的脚落在第一个候选人身上，然后作为
+  回来 **`--foot <loop>=left|right`**（可重复；`<loop>`为`--cycles`：`--loop-dir`，
+  其条的名称、目录的名称或 `video-set` 项目的名称）。 仅该循环作为
+  `--start-foot` 登陆——如果是那个脚，半个周期，如果是
+  其他，则在第一个候选者上——并且每个其他循环都像它一样出出字节。 该行记录
+  `start_foot_source: "given"`、`foot_given`（两次罢工中的脚），并且发动机有
+  的地方， `foot_unnamed_why`； 该报告记录了 `feet_given`。 为循环提供的脚
+  视图 DID 仍然被取名，并且它不同意行携带 `foot_disagrees`（提示的
+  阅读）和警告是这样说的。 一种 `--foot` 没有命名循环、两个循环或其他东西
+  `left`/`right` 在重写任何内容之前被拒绝。 答案是关于拍摄的循环——
+  从`cycle.source/` 重新采样读数 — 因此，它适用于相同长度的每次对齐
+  `--cycles` 不记得了：下一个对齐需要相同的
+  `--foot`。 命名feet的算法不会被它改变。
+- **REBULT**：`cycle/`，`<name>.strip.png`/`.strip.json`， `.gif`, `.webp` 在循环的帧处重写在
+  循环的单元格规则（`cell_height_cap`，身体高度目标，锚点） 速率，所以
+  对齐周期持续 L*/fps 秒。 `strip.json` 增益 `cycle_align` (`from`, `to`, `between`, `taken`,
   `made_by_rife`, `made_at`, `smear` and/or `nearest_at`, `ghost_screen`, `ghost_at`, `drawings`, `beat`,
-  `same_foot` (back and back_diagonal views), `screen`, `retake`, `turned_by`, `turned_on`, `view`,
-  `start_foot`, `start_foot_source`, `strikes`, the seam ratio of the rebuilt cells, `cells_from`, `origin`,
-  and the re-verified GIF/WebP).
-- **Where every cell is from**: `cycle_align.cells_from` holds, per cell of the rebuilt strip,
-  `{"source": i}` — frame i of `cycle.source/`, taken as filmed (a turn, a snap, or the nearer
-  frame), as many times as it is taken — or `{"between": [i, j], "t": t}`, a frame made between
-  two. The report's loop rows carry it too.
-- **The cut as filmed is kept** in `cycle.source/` by `video-loop` when a loop's held cells were made again at the clip's rate (its cut with `--fill-held off`) and otherwise on the first alignment, so the first alignment of a filled loop (without the clip's frames) and every later alignment read from there: aligning a filled loop, running the alignment again, or running it at another length never resamples frames the fill made or a resampled loop. Every loop of the set is resampled before any is rewritten, so a loop that
-  cannot be made leaves the set as it was. The first alignment also records the strip as cut,
-  before anything is rewritten (`cycle_align.origin`: its file's sha256 — `follow.source.png`'s
-  where a follow-through moved it —, cell size, scale, crop origin, `sample_indices`, each cell's
-  pixels by sha256, and the body's motion as `video-sway` reads it there, `reading`), and every
-  later alignment keeps it as it is. A loop aligned before this record existed has none, and gets
-  none: its cut is no longer there to read. With `cells_from` it lets a follow-through whose
-  regions were read on the cut be carried to the aligned loop (`video-sway --read-on`,
-  docs/video-pipeline.md section 6). Neither record changes a pixel of the strip, GIF or WebP.
-- **Frames between are kept for later passes** (`--between-cache DIR`): every frame RIFE makes between
-  two source frames is stored in `DIR`. A later alignment given the same `DIR` takes a kept frame instead
-  of making it again, such as when aligning again with `--foot` or after retaking one loop. A frame is
-  taken only for identical inputs: it is keyed by the sha256 of the format, both source frames (which
-  must be RGBA: mode, size, and pixel bytes; other modes are refused), the exact fraction `t`, and the
-  interpolator identity. The identity is read again for every frame asked for, and nothing of it is
-  remembered: the RIFE binary file and each file in the model directory, by sha256; the model directory's
-  path as given to the binary (the binary reads the model's version from the directory name); the
-  augmentation every call asks for at that moment (`rife.tta()`: `SPRITE_GEN_RIFE_TTA`, or the model's own
-  when it is not set — none for `rife-v4.25`, `-x -z` for `rife-v4.6`; section 1, "Which setting"), as
-  another augmentation makes another frame; so `rife-v4.25` and `rife-v4.6` key their frames apart by their
-  files and their directory's name, and a frame made by one is never taken for the other;
-  the engine code as loaded, which is the sha256 of `sprite_gen/video/rife.py` read once at import
-  (`rife.py` written over on disk during a run changes no code that is running, so a frame made by the
-  loaded code is kept under that code, and a later process that loads other code gets another key and
-  makes the frames again); the NumPy and Pillow versions; and the host as `os.uname()` reports it at that
-  moment (host name, OS release, build, and architecture), with the OS platform. With the torch backend
-  (section 1) the binary's and the model's files give way to what the backend loaded and runs on, read
-  once when it loads and kept for its life: the sha256 of the model bytes it read, its network code
-  (`rife_torch.py`, read at import), PyTorch's version, the device, and on CUDA the GPU's name and
-  capability, the driver, CUDA's and cuDNN's versions and the determinism settings as they read back, on
-  the CPU its instruction set; the key names the backend either way, so a frame one backend made is never
-  taken for the other's. On an executor (section 1, "A GPU elsewhere") that part is what the executor
-  answered as the RIFE was made, held for its life, and the executor's name: an executor that changes
-  under the RIFE fails it rather than make a frame of another identity. A binary or model file that cannot be read fails the alignment, as a RIFE that
-  fails does. Any change in cycle length, `--cycles`, source pixels, binary, model, augmentation, engine
-  code, or host makes the frame again. The key does not read the GPU driver or its environment; a caller
-  that changes those between passes gives each pass its own directory. Reading the identity hashes 36.5
-  MB of binary and model files in about 17 ms on an Apple M1: once for a frame taken, twice for a frame
-  made (making a frame with RIFE takes on the order of a second). After a frame is made, its key is read
-  again; if anything it is made from changed while it was being made, the frame is handed on but not
-  kept, and counted as `not_kept`. Each kept frame is a PNG file named by its key, with its pixel sha256
-  in a text chunk, written to a temporary file and renamed into place. A kept file that does not read
-  back as that frame is made again, written over, and counted as `unreadable`. A taken frame is a new
-  image of exactly the kept pixels, so the aligned loop is the same, byte for byte, as an alignment
-  without the directory. Nothing is kept without `--between-cache` (there is no default directory). The
-  caller gives each alignment its own directory and removes it when that alignment is done. The engine
-  creates `DIR` mode 0700 and files mode 0600, never deletes `DIR`, and records `dir`, `hits`, `misses`,
-  `unreadable`, and `not_kept` under `between_cache` in the summary and report.
-- Loops at different frame rates are refused (one length in frames would mean different
-  durations), and so is a loop cut before `cell_height_cap` was recorded (cut it again). So is a
-  loop never aligned whose strip as cut is missing — its `<name>.strip.png`, or `follow.source.png`
-  where a follow-through moved it: the first alignment reads `cycle_align.origin` there, and no
-  later one could. It is named before any loop of the set is touched, `cycle.source/` included; put
-  the strip back or cut the loop again. A loop aligned before keeps the origin it recorded and
-  needs no strip.
+  `same_foot`（后退和back_diagonal视图），`screen`，`retake`，`turned_by`， `turned_on`、`view`、
+  `start_foot`、`start_foot_source`、`strikes` 重建单元、`cells_from`、`origin`、
+  和重新验证的 GIF/WebP）。
+- ** 每个单元格都来自**：`cycle_align.cells_from` 持有，每个单元的重建地带，
+  `{"source": i}` — `cycle.source/` 的框架 I 拍摄（转弯、捕捉或更近的
+  帧），与拍摄次数一样多 `{"between": [i, j], "t": t}`，在
+  之间制作的框架。 报告的循环行也携带它。
+- **拍摄时保留切割** 在 `cycle.source/` 通过 `video-loop` 当以夹子的速率再次制作一个环路的单元时（将其切割为 `--fill-held off`) 和以其他方式在第一次对齐时，因此第一个对齐的填充环（没有夹子的框架）和从那里读取的每个后对齐：对齐一个填充的循环，再次运行对齐，或者以另一个长度运行它永远不会对填充或重新采样的循环进行重采样。 在重写之前，集合中的每个循环都被重新采样，因此一个循环
+  不能按原样离开。 第一个对齐还记录了切割条带，
+  在任何内容被重写之前（`cycle_align.origin`：其文件的sha256 — `follow.source.png`的
+  跟进移动的地方——单元格大小、比例、作物原点、`sample_indices`、SHA256 的每个单元的
+  像素，以及身体的运动作为 `video-sway` 读取它 在那里，`reading`），并且每个
+  后来的对齐都保持原样。 在此记录存在之前对齐的循环没有，并且得到
+  无：它的剪切不再存在可读取。 使用 `cells_from` 它允许
+  区域在切割处被读取到对齐的环路（`video-sway --read-on`，
+  docs/video-pipeline.md 第 6 节）。 两个记录都不会更改条带、GIF 或 WebP 的像素。
+- **frames 之间保留以备后用 ** (`--between-cache DIR`)：
+  之间的每一帧 存储在 `DIR` 中。 给定相同的 `DIR` 的后期对齐需要一个保持帧而不是
+  再次使它，例如在再次与 `--foot` 对齐时或在重新开始一个循环后。 一帧是
+  ，仅用于相同的输入：它由格式的SHA256（SHA256）键入，两个源帧（
+  必须是RGBA：模式、大小和像素字节；其他模式是 拒绝），确切的分数 `t` 和
+  插值器标识。 要求的每一帧都再次读取身份，并且没有记住
+  ：模型目录中的 rife 二进制文件和模型目录中的每个文件，由 sha256； 模型目录的
+  路径（二进制文件从目录名中读取模型的版本）；
+  增强功能 每次调用都要求（`rife.tta()`：`SPRITE_GEN_RIFE_TTA`，或模型自己的
+  未设置时 `rife-v4.25`，`-x -z`用于`rife-v4.6`；第1节，“哪个设置”），
+  另一个增强功能使另一个框架； 因此，`rife-v4.25` 和 `rife-v4.6` 通过其
+  文件及其目录名称将其帧分开，并且永远不会将一个人制作的帧作为另一个帧；
+  加载的引擎代码，它是`sprite_gen/video/rife.py`的sha256导入时读取一次
+  （运行期间写在磁盘上的`rife.py`在磁盘上写入没有更改任何代码 运行时，由
+  加载的代码制作的帧保留在该代码下，加载其他代码的后续进程将获得另一个密钥，
+  再次制作帧）； Numpy 和 Pillow 版本； 并且主机 AS `os.uname()` 在 OS 平台上报告了
+  时刻（主机名、操作系统版本、构建和架构）。 随着火炬后端
+  （第 1 节），二进制文件和模型的文件让位于后端加载和运行的内容，在加载并保留其生命周期时读取
+  一次： 它读取的模型字节的SHA256，其网络代码
+  （`rife_torch.py`，在导入时读取），PyTorch的版本，设备和CUDA的GPU名称和
+  功能、驱动程序、CUDA 和 CUDNN 的版本以及它们在
+  上读取的确定性设置以及它们的指令集； 无论哪种方式，键都命名后端，因此一个后端的框架是
+  为对方的。 在执行者（第 1 节，“GPU 其他地方”）上，执行者
+  在 RIFE 被制造时回答的内容，以及执行者的姓名：执行者的更改
+  在 rife 下失败了，而不是创建另一个身份的框架。 无法读取的二进制文件或模型文件使对齐失败，因为
+  失败的情况会发生这种情况。 周期长度、`--cycles`、源像素、二进制、模型、增强、引擎
+  代码或主机的任何变化都会使帧再次发生。 密钥不读取 GPU 驱动程序或其环境； 一个调用者
+  可以在遍历之间进行更改，从而为每个 pass 提供自己的目录。 在苹果 M1 上以大约 17 毫秒的时间在大约 17 毫秒的时间内读取身份哈希值 36.5
+  MB 的二进制文件和模型文件：取一帧，一帧
+  Rife 的顺序是一秒钟）。 创建帧后，其键再次读取
+  ； 如果有的话，它是在制作过程中由更改制成的，则将框架移交但不保留
+  ，并计为 `not_kept`。 每个保留帧都是一个由其键命名的PNG文件，其像素SHA256
+  在文本块中，写入临时文件并重命名到位。 保存的文件不读取
+  返回该帧，重新写入，并计为 `unreadable`。 取帧是一个新的
+  图像，它的像素正好保持的像素，所以对齐的循环是字节的字节，作为对齐的
+  没有目录。 没有`--between-cache` （没有默认目录）。
+  调用者为每个对齐提供了自己的目录，并在对齐完成时将其删除。 引擎
+  创建 `DIR` 模式 0700 和文件模式 0600，从不删除 `DIR`，并记录 `dir`， `hits`，`misses`，
+  `unreadable` 和 `not_kept` 在 `between_cache` 下的摘要和报告中。
+- 不同帧速率的循环被拒绝（帧中的一个长度意味着不同
+  持续时间），在记录 `cell_height_cap` 之前的循环切割（再次剪切）。 也是
+  循环从不对齐，因为切割缺失，其 `<name>.strip.png` 或 `follow.source.png`
+  跟进移动的地方：第一个对齐读取`cycle_align.origin`，没有
+  后来一可以。 它在集合的任何循环被触摸之前命名，包括`cycle.source/`； 放
+  条带回或再次切割环。 之前对齐的循环保持其记录的原点和
+  不需要条带。
 
-`video-set` runs this after its loops are cut, once per walk or run state filmed in two or more
-directions (`--align-cycles auto`, default; `off` keeps each loop's own length). Its report
-carries `cycle_align` per state and `<state>.cycle-align.json`; a failed alignment is listed as
-`cycle-align:<state>` and the loops stay as cut. Without RIFE the alignment is skipped, not
-failed (section 1, "Without RIFE"); install it and run `video-cycle-align` on the set's loops.
-A set stopped on a suspect is skipped the same way (`reason: "cycle-suspects"`, the loops under
-`suspects`, a warning naming them): count their cycles and run `video-cycle-align --cycles`.
-A state whose loops leave a foot unnamed carries them under `cycle_align.<state>.unnamed_feet`; the
-answer goes back as `video-set --align-foot <item>=left|right` (the item's name, e.g. `side-walk`;
-only an item of a walk or run filmed in two or more directions is taken, any other is refused before
-filming), or as `video-cycle-align --foot` on the set's loops. A foot given for an item that failed,
-or whose state was not aligned, is named in that state's `feet_unused` and a warning.
-Cutting a loop again with `video-loop` removes its `cycle.source/`, so the next alignment reads
-the new cut. An alignment also clears a follow-through (`video-sway`, which moved the old
-cells): `follow.source.png` and the strip's `follow` record are removed and the loop's row says
-`follow_cleared`; run `video-sway` again after it, with `--read-on` naming the strip the regions
-were read on.
+`video-set` 在其循环被切割后运行此功能，每次步行或跑步状态在两个或多个中拍摄
+方向（`--align-cycles auto`，默认；`off` 保持每个循环的长度）。 它的报告
+携带 `cycle_align` 每个州和 `<state>.cycle-align.json`; 失败的对齐列为
+`cycle-align:<state>` 和循环保持为切割。 没有 rife 的对齐被跳过，而不是
+失败（第 1 节，“没有普遍性”）； 安装它并在集合的循环上运行 `video-cycle-align`。
+以同样的方式跳过对嫌疑人停止的集合（`reason: "cycle-suspects"`，循环下的循环
+`suspects`，一个警告命名它们的警告：计算它们的周期并运行 `video-cycle-align --cycles`。
+一个循环使脚不命名的状态将它们携带在 `cycle_align.<state>.unnamed_feet` 下； 那个
+答案返回 `video-set --align-foot <item>=left|right`（项目名称，例如 `side-walk`；
+仅拍摄了两个或多个方向拍摄的步行或跑步项目，任何其他项目之前都被拒绝
+拍摄），或作为套装循环上的 `video-cycle-align --foot`。 为失败的物品提供的脚，
+或其状态未对齐，在该状态的 `feet_unused` 和警告中命名。
+用 `video-loop` 再次切割循环会移除其 `cycle.source/`，因此下一次对齐读取
+新剪。 对齐还清除跟进（`video-sway`，它移动了旧的
+单元格：`follow.source.png` 和条带的 `follow` 记录被删除，循环的行表示
+`follow_cleared`； 之后再运行 `video-sway`，用 `--read-on` 将条带命名为区域
+被阅读。
 
-How much RIFE that is, on the 2026-10-03 sets (the experiment's `finalize.py`): resampling to
-the median made 18 of 21 frames for a Lite side loop of 27, 20 of 21 for a back-diagonal loop of
-19, and none for the loop already 21 long; Pro, 22 of 24 for a front-diagonal loop of 34. The
-final set showed a Lite back-diagonal walk that jumped; seen at three stages (as filmed, jumps
-repaired, aligned), it jumped at all three, so the take — not the resampling — was the cause
-(maintainer's judgement, 2026-10-03).
+在 2026-10-03 集（实验的 `finalize.py`）上有多少盛行：重新采样到
+中值为 21 帧中的 18 个，用于 27、20 of 21 的 lite 侧循环，用于后对角线
+19，没有循环已经 21 长； Pro，24 中的 22 用于 34 的前对角线环路。
+最后一盘展示了一个跳跃的轻微后对角行走； 在三个阶段看到（如拍摄，跳跃
+修复，对齐），它在所有三个方面都跳跃，因此
+的原因（而不是重采样）是原因（维护者的判断，2026-10-03）。
 
-## 5. Regression — the 2026-10-03 eight-direction set through this engine
+<a name="5-regression--the-2026-10-03-eight-direction-set-through-this-engine"></a>
+## 5. 回归 — 2026-10-03 8 方向设置通过此引擎
 
-The kept picks of both sets (Pro and Lite, five views each) and the refused Lite side take, from
-their keyed frames through `video-loop --state walk --anchor motion-auto --body-height 400
---strip-height 640` and then `video-cycle-align` per set, on an M4 Max with the Apple GPU. The
-experiment's own scripts (`retime.py`, `finalize.py`) are the reference. This is the 2.17 engine,
-whose jump repair picked its frames by the size reading (section 2, the end of its rules): the
-"Frames repaired" and "Jump score" columns are that reading's. The flow reading has not been run on
-this set.
+两组（Pro 和 Lite，每个视图的选取）和被拒绝的 Lite 侧取的 2026-10-03
+通过 `video-loop --state 行走 --anchor 运动-AUTO --body-height 400
+--strip-height 640` and then `VIDEO-CYCLE-ALIGN` 每套 M4 Max 与 Apple GPU。
+实验自己的脚本（`retime.py`，`finalize.py`）是参考。 这是 2.17 引擎，
+，其跳跃修复按尺寸读数（第 2 节，其规则的结尾）选择了帧：
+“帧修复”和“跳跃分数” 列是阅读的。 流读数尚未在
+上运行。
 
-| | Cut (start, length) | Frames repaired | Jump score before → after | Jolt index | Head sideways step, % | Warning |
+| | 切割（开始、长度） | 帧修复 | 跳跃分数 → 之后 | JOLT 索引 | 头部横向步进，% | 警告 |
 |---|---|---|---|---|---|---|
-| Pro front | 26, 23 (same) | [9] (same) | 1.42 → 1.37 | 0.221 | 0.51 | — |
-| Pro front diagonal | 1, 34 (same) | [0, 10] (experiment [0, 11]) | 2.00 → 1.66 | 0.079 | 0.18 | — |
-| Pro side | 23, 24 (same) | [3, 15, 19] (same) | 1.81 → 1.64 | 0.244 | 0.44 | — |
-| Pro back diagonal | 17, 24 (same) | [9] (same) | 2.53 → 2.08 | 0.4225 | 0.19 | — |
-| Pro back | 7, 20 (same) | [6, 12] (same) | 1.72 → 1.44 | 0.245 | 0.42 | — |
-| Lite front | 4, 25 (same) | [0, 11] (experiment [0, 11, 14]) | 1.69 → 1.38 | 0.230 | 0.50 | — |
-| Lite front diagonal | 19, 21 (same) | [8, 18] (same) | 1.42 → 1.33 | 0.175 | 0.69 | — |
-| Lite side | 25, 27 (same) | none (same) | 1.35 | 0.055 | 0.33 | — |
-| Lite back diagonal (refused: "it jumps") | 30, 19 (same) | [13, 0] (same) | 1.60 → 1.42 | 0.192 | **0.82** | head sideways 0.82 % |
-| Lite back | 50, 16 (same) | [15, 3] (same) | 1.82 → 1.50 | 0.163 | 0.57 | — |
-| Lite side, refused take | 39, 23 (same) | [0, 16, 8] (same) | 1.72 → 1.42 | 0.238 | 0.28 | — |
+| Pro 正面 | 26, 23 （相同） | [9] （相同） | 1.42 → 1.37 | 0.221 | 0.51 | — |
+| Pro 前斜面 | 1, 34 （相同） | [0, 10] （实验：[0, 11]） | 2.00 → 1.66 | 0.079 | 0.18 | — |
+| Pro 侧面 | 23, 24 （相同） | [3, 15, 19] （相同） | 1.81 → 1.64 | 0.244 | 0.44 | — |
+| Pro 后斜面 | 17, 24 （相同） | [9] （相同） | 2.53 → 2.08 | 0.4225 | 0.19 | — |
+| Pro 背面 | 7, 20 （相同） | [6, 12] （相同） | 1.72 → 1.44 | 0.245 | 0.42 | — |
+| Lite 正面 | 4, 25 （相同） | [0, 11] （实验：[0, 11, 14]） | 1.69 → 1.38 | 0.230 | 0.50 | — |
+| Lite 前斜面 | 19, 21 （相同） | [8, 18] （相同） | 1.42 → 1.33 | 0.175 | 0.69 | — |
+| Lite 侧 | 25, 27 (相同) | 无 (相同) | 1.35 | 0.055 | 0.33 | — |
+| Lite 后斜面 （拒绝：有跳帧） | 30, 19 （相同） | [13, 0] （相同） | 1.60 → 1.42 | 0.192 | **0.82** | head 侧面ways 0.82 % |
+| Lite 背面 | 50, 16 （相同） | [15, 3] （相同） | 1.82 → 1.50 | 0.163 | 0.57 | — |
+| Lite 侧面, 被拒绝的候选 | 39, 23 （相同） | [0, 16, 8] （相同） | 1.72 → 1.42 | 0.238 | 0.28 | — |
 
-| Set | Lengths as cut | One cycle | Frames made by RIFE (per view) | Experiment |
+| 将 | 长度设置为切割 | 一周期 | 帧 由 RIFE 制作（每个视图） | 实验 |
 |---|---|---|---|---|
 | Pro | 23, 34, 24, 24, 20 | 24 | 65 (23, 22, 0, 0, 20) | 24; 23, 22, 0, 0, 20 |
 | Lite | 25, 21, 27, 19, 16 | 21 | 78 (20, 0, 18, 20, 20) | 21; 20, 0, 18, 20, 20 |
 
-- Every cut is the one the 2.17 engine made; the set lengths and the frames RIFE made match the
-  experiment view by view.
-- The repair replaces the same frames as the experiment in 8 of 10 views. The two that differ are
-  read at full size here and on the scaled-down strip there; both differences are one frame.
-- At the reference bounds the only warning is the Lite back-diagonal take the maintainer refused —
-  for its head, 0.82 % sideways in one frame.
-- About 12–17 s a loop (mostly the motion analysis) and about 1 s per frame RIFE made.
+- 每次切割是 2.17 发动机制造的一款； 设置的长度和帧数与
+  实验视图匹配。
+- 修复在 10 个视图中的 8 个中替换了与实验相同的框架。 两个不同的是
+  在这里和缩小的带上的全尺寸读取； 两种差异都是一帧。
+- 在参考范围内 唯一的警告是 lite 后对角带维护者拒绝 —
+  为其头部，0.82 % 在一帧中横向。
+- 大约 12-17 秒（主要是运动分析），每帧大约 1 秒。
 
-A side-by-side video of the takes as filmed and as this engine leaves them, the numbers, and the
-scripts that made them are kept with the experiment's material in the maintainer's notes.
+拍摄时拍摄的并排视频，当该引擎离开时，数字和制作它们的
+脚本与维护人员的说明中的实验材料一起保存。
 
-## 6. The redrawn wrap: a pinned clip whose last frame the model drew again
+<a name="6-the-redrawn-wrap-a-pinned-clip-whose-last-frame-the-model-drew-again"></a>
+## 6. 重绘包装：一个固定的夹子，其最后一帧再次绘制
 
-When `video-loop --cycle pinned` cuts a clip generated with its first frame given to the video model as the last frame too, the cut retains every frame except the last. The pin gate checks that the last frame lands near the first on a small thumbnail and passes, because the pinned last frame holds the first frame's pose. The video model draws that frame again: softer or sharper, in another tone, or with hair strands a pixel over. Because the redraw remains, the wrap from the last cell back to the first shows this redraw as a single jump in sharpness, whereas every other step in the loop shows motion.
+当 `video-loop --cycle pinned` 切割一个以其第一帧作为最后一帧的视频模型生成的剪辑时，剪切保留了除最后一帧之外的每一帧。 引脚门检查最后一帧在小缩略图上的第一帧是否落地并通过，因为固定的最后一帧保持第一帧的姿势。 视频模型再次绘制了该帧：更柔和或更清晰，以另一种色调，或将头发束在一个像素上方。 因为重绘仍然存在，从最后一个单元格到第一个单元的包裹显示此重绘为清晰度的单个跳跃，而循环中的每一个步骤都显示出运动。
 
-The wrap blend (`video-loop --wrap-blend auto`, the default) takes the first frame's drawing back over the cut's last half second, applying only where the two ends differ by a redraw. Passing `--wrap-blend off` cuts as filmed, but the seam bridge (section 2) can still make frames round the wrap of a loop that is not a walk or run; for such a loop, pass `--repair off --wrap-blend off` for the earlier bytes. The step is implemented in `sprite_gen/video/wrap_blend.py` (`measure`, `gate`, `blend`, `apply`) and called from `loop.run_loop`. It runs on the frames as filmed after the anchor and after `source_projection`, before any repair reads the wrap, and before `cycle/`, the strip, the GIF and the WebP are written.
+包裹混合物（`video-loop --wrap-blend auto`，默认）将第一帧的绘图取回切割的最后半秒，仅在两端相差重绘的情况下应用。 通过 `--wrap-blend off` 切割时，但缝桥（第 2 节）仍然可以在环绕的环绕处制作框架，而不是步行或跑步； 对于这样的循环，通过 `--repair off --wrap-blend off` 对于早期的字节。 该步骤在 `sprite_gen/video/wrap_blend.py` (`measure`, `gate`, `blend`, `apply`) 并从 `loop.run_loop`。 它在锚点之后和之后拍摄的框架上运行 `source_projection`，在任何维修之前读取包装，以及之前 `cycle/`、条带、GIF 和 WebP 是书写的。
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么 |
 |---|---|---|
-| When | `--cycle pinned`, `--anchor none`, the pin gate passes, `--wrap-blend auto` | Idle and attack clips that `video-set` films pinned are cut this way. An anchor that moves the cells (`--anchor body`) puts them off the place the pinned frame holds, so they are not blended and the report says why. A pin the gate refuses fails the clip whatever its wrap shows, so it is not tried (the cut is written as filmed and the failure message is unchanged). Other cuts (auto, periodic, fixed, one-shot, once, once-return, lifetime) are not read and their report has no `wrap_blend`. |
-| The ruler (`measure`) | The first cell against the pinned last frame (the pinned frame cleaned as the cut's frames are: RGB under alpha 0 scrubbed, detached specks dropped), at full size, over the first cell's opaque inside (alpha 250 and up, eroded 3 px), composited on a dark ground (RGB 20, 16, 28), the mean of the largest channel difference; divided by the cut's median step read the same way (the wrap left out). This is the residual ratio. | The difference between the two drawings of one pose is the redraw itself; a sharpness measure such as the variance of the Laplacian does not separate this jump from the clip's own frame to frame changes in sharpness. The ruler reads one frame at a time, so a long cut at full size is never held whole. |
-| Not a redraw | Residual ratio at most `--seam-max` (default 2.0) | Nothing is done, the bytes are the same as `off`, and `wrap_blend.why` says so, because a pin that draws the first frame as it is needs nothing. |
-| The ramp | The last K cells, K = min(round(0.5 s x fps), floor(L / 4)) for a cut of L cells (12 at 24 fps); K under 2: nothing | Half a second takes the jump over a dozen ordinary steps; a short cut keeps three quarters of itself as filmed. |
-| The shape (`blend`) | The residual ramp: the difference e = first cell minus pinned frame, premultiplied RGBA, is added to the ramp cells: j/(K+1) of e on the j-th ramp cell (j = 1..K). Per pixel the ramp starts from the first ramp cell on which the pixel stands through to the end, and ramps over the cells left. | Each pose stays the cell's own; its drawing turns into the first cell's by the wrap. Mixing the ramp cells toward the first cell moves the pose as well as the drawing, producing ghost copies of moving parts. |
-| What the two ends hold apart (`gate`, the two ends) | Never ramped: a pixel is held where (a) after one softness match for the clip, the values one end holds lie more than 12 levels outside what the other end holds within 1 px, on a 7x7 mean or along a 7 px run (across, down or along either diagonal), over black or over white; or (b) presence: a value one end holds lies more than 12 outside the other end's 1 px range while the other end's own 1 px range is under half (kappa 0.5) of this end's, in any of seven channels (premultiplied RGBA and RGB over white), raw values, no window. The softness match (`equalize`) blurs the sharper end by 0, 0.35, 0.5 or 0.7 px, whichever brings the two ends nearest over the figure. | A ramp of the difference draws whatever the two ends hold in different places a second time. A redraw (a line drawn softer or half a pixel over) keeps a share of its range in the other frame; a line, a dot or a part moved 2 px or more does not, whatever its direction, length, spacing or width. The presence test has no window and no list of directions because an earlier gate with only (a) let a 1 px line at slope 1/3 through, thinning under 12 in the 7x7 mean and in every one of the four runs, and drew it twice. |
-| Over black and over white | Gate evaluated over both black and white grounds | A sprite lands on any ground. Over black alone, a silhouette's transparent neighbour (0, 0, 0, 0) puts every dark value in range: a dark strand against the silhouette that moved out on the transparent ground would be drawn twice. |
-| Ramp cell standing where pin stands (`gate`, each ramp cell) | Cell 7x7 mean difference to the pinned frame is within 1.5 x the redraw's + 2, and tests (a) without the softness match and (b) hold against the pinned frame; a pixel that does not stand on a ramp cell is not ramped on it | A part that is still moving inside the last half second (an arm coming down, a blink) is the filmed part. |
-| Widen and feather | What is held is widened 3 px and the weight is feathered with a 7x7 mean; a pixel whose weight is 0 is the filmed pixel, byte for byte | The 3 px widening is exactly the feather's reach (a 7x7 mean reaches 3 px), so a pixel the gate holds keeps weight 0 under the feather and no ramp seeps into it; the feather then lets the ramp fade out at the edge of what is held instead of stopping in a hard edge. |
-| The after check | The blend is used only where every step into and through the ramp is within the larger of the cut's own largest step and `--seam-max` x the median step, and the wrap shrinks. Otherwise the cut is written as filmed, `wrap_blend.after_check` is "refused", and a `video-loop: warning:` line says the wrap blend was not used, why, with the numbers. | A blend that steps more than the cut does trades the wrap's jump for a jump inside the loop. |
-| Wrap still over `--seam-max` after blend | Blended, and a `warning:` line says so with the share of the figure held as filmed | The blend passed the after check (no step past the cut's own, the wrap smaller), so it is kept; what the two ends hold apart is filmed and still jumps at the wrap, which the line names so a person looks at the wrap. |
-| Order in `video-loop` | After the anchor and after `source_projection` (which records the cut before the blend), on the frames as filmed, before any repair reads the wrap, and before `cycle/`, the strip, the GIF and the WebP are written | The blend reads where each cell stands against the pinned frame, so it runs on the frames as filmed, after the anchor has placed them; `source_projection` keeps the record of the cut before it; any repair that reads the wrap then reads the wrap the blend leaves, not the redraw's jump; `cycle/`, the strip, the GIF and the WebP all carry the same blended cells. |
+| | `--cycle pinned`、`--anchor none`时，引脚门通过，`--wrap-blend auto` |空闲和 `video-set` 胶片固定的攻击剪辑以这种方式切割。 移动单元的锚（`--anchor body`）将它们放在固定框架所在的位置，因此它们没有被混合，报告说明了原因。 门的一个引脚拒绝它的包裹显示的剪辑失败，因此它没有被尝试（剪辑被写成电影，失败消息不变）。 其他切割（自动、定期、固定、一击、一次、一次返回、生命周期）不被读取，他们的报告没有 `wrap_blend`。 |
+| 标尺 (`measure`) | 第一个单元格对被固定的最后一帧（作为切割帧清洁的固定帧是： alpha 0 下的 rgb 擦洗，分离的斑点，全尺寸，在第一个细胞的不透明内部（alpha 250 及以上，侵蚀 3 px），在黑暗的地面上合成（RGB 20, 16, 28）， 最大信道差的平均值； 除以切割的中值步骤以相同的方式读取（省略包装）。 这是残差比率。 | 一种姿势的两幅图纸的区别在于重绘本身； 像拉普拉斯的方差这样的清晰度度量不会将这种跳跃与剪辑自身的框架与帧的清晰度变化分开。 尺子一次读取一帧，因此全尺寸的长切口永远不会完整地保持。 |
+| 不是重绘 | 剩余比率最多 `--seam-max`（默认 2.0) | 没有做任何事情，字节与 `off` 相同，`wrap_blend.why` 是这么说的，因为 PIN 会根据需要绘制第一帧 什么都没有。 |
+| 斜坡 | 最后 k 个单元，k = min(round(0.5 s x fps), floor(l / 4))) l 细胞（12 时 24 fps）； k 下 2：没有 | 半秒的跳跃超过十几个普通步骤； 一条捷径可以保持四分之三的自身拍摄。 |
+| 形状 (`blend`) | 残差斜坡：差值 E = 第一单元减去固定帧， 将预乘的 RGBA 添加到斜坡单元上的 j/(k+1) 的 e 上的 j-th 斜坡单元 (j = 1..k)。 每像素斜坡从像素站在其上的第一个斜坡单元开始，并在左侧的单元格上斜坡。 | 每个姿势都保持在单元自己的位置； 它的绘图通过包装变成第一个单元格。 将斜坡单元混合到第一个单元格会移动姿势和绘图，生成移动部件的幽灵副本。 |
+| 两端相隔（`gate`，两端） | 从未斜坡：一个像素被保持在一个像素的位置（a）在剪辑的一次软性匹配后，一端持有的值是谎言 超过 12 级超出 1 px 内的另一端，在 7x7 平均值或沿 7 px 运行（横向、向下或沿任一对角线）、黑色或白色； 或 (b) 存在：一端持有的值超过另一端的 1 px 范围之外的 12 以上，而另一端自己的 1 px 范围低于此端的一半 (kappa 0.5)，在七个通道中的任何一个 （预乘的 RGBA 和 RGB over White），原始值，没有窗口。 软性匹配（`equalize`）将更清晰的端点模糊，0.35，0.5 或 0.7 PX，以使两端最接近的端点超过 数字。 | 差值的斜坡 将两端在不同的位置再次绘制。 重绘（一条线画得更柔和或半个像素）在另一帧中保留了其范围的份额； 一条线、一个点或一个移动了 2 px 或更多的部分，无论其方向、长度、间距或宽度如何。 存在测试没有窗口和方向列表，因为较早的门只有 (a) 让 1 px 线在斜率 1/3 穿过，在 7x7 平均值和四次跑步中的每一次中都变薄 12 倍。 |
+| 在黑色和白色上空的 | 门评估了黑白地面 | 一个精灵降落在任何地面上。 仅在黑色上，剪影的透明邻居（0、0、0、0）就将每个深色值放在范围内：在透明地面上移出的轮廓上的黑色线将被绘制两次。 |
+| 斜坡单元位于引脚站的位置（`gate`，每个斜坡单元） | 单元 7x7 平均差 固定框架在 1.5 x 内重绘的 + 2，并且测试 (a) 没有软性匹配和 (b) 固定在固定框架上； 一个不在斜坡单元上的像素没有斜坡在它 | 上半秒内仍在移动的部分（手臂下降，眨眼）是拍摄的部分。 |
+| 加宽和羽毛 | 保持的宽度为 3 像素，重量为 7x7 的平均值； 权重为0的像素是拍摄的像素，字节|的字节3px的宽度正好是羽毛的范围（7x7的平均值达到3 px），因此门保持的一个像素的权重0 羽毛，没有坡道渗入其中； 然后，羽毛让坡道在所持有的东西的边缘淡出，而不是停在坚硬的边缘。 |
+| 检查 | 仅在进入和穿过斜坡的每一步都在切口自身最大的较大步骤内 `--seam-max` x 中值步骤，包裹收缩。 否则切割写成电影，`wrap_blend.after_check` 是“拒绝”，`video-loop: warning:` 线说包裹混合物没有被使用，为什么，用数字。 | 一种混合的混合，比切割更多的步伐将包裹的跳跃换成循环内的跳跃。 |
+| 在混合 `--seam-max` 后仍包裹 |，`warning:` 线表示，持有的数字份额为 拍摄的| 混合通过后检查（没有经过切割的自己，包裹较小），所以它被保留； 两端保持分开的是拍摄的，并且仍然在包裹处跳跃，线条命名使一个人看着包裹。 |
+| 订购 `video-loop` | 在锚之后和之后 `source_projection` （记录混合前的切割），在拍摄时，在任何维修之前和之前在框架上 `cycle/`、条带、GIF 和 WebP 被写入 | 混合显示每个单元与固定框架相对的位置，因此在锚放置它们后，它在拍摄的帧上运行； `source_projection` 保留之前的切割记录； 任何读取包装的维修然后读取混合物的包裹，而不是重绘的跳跃； `cycle/`，条带、GIF 和 WebP 都携带相同的混合单元。 |
 
-Mixing the ramp cells toward the first cell (the conventional wrap blend) moves the pose as well as the drawing, so a part that moves inside the ramp receives a translucent second copy. On a synthetic attack whose arm is raised until four frames before the pin, mixing toward the first cell lays a resting-arm ghost over the raised arm (128 levels from the ideal frame), and a synthetic eye blink near the end gives an eye ghost (133 levels). Adding only the residual difference e (first cell minus pinned frame) as j/(K+1) ensures each pose stays the cell's own while its drawing turns into the first frame's drawing by the wrap.
+将斜坡单元与第一个单元（传统的包裹混合）混合，将姿势和绘图移动，因此在坡道内移动的部分接收半透明的第二个副本。 在一个合成攻击中，它的手臂被抬高到引脚前四帧，向第一个单元格混合，在凸起的手臂上放置一个静止臂鬼魂（距离理想框架的 128 级），在末端附近的合成眼睛眨眼会产生眼睛幽灵（133 级）。 仅将剩余差 E（第一个单元减去固定框架）添加为 J/(K+1) 确保每个姿势保持单元格自己的位置，而其绘图通过包装变成第一个框架的绘图。
 
-The test character in `tests/video/test_wrap_blend.py` is a synthetic pinned idle of 73 frames (72 cells and the pin, K = 12 at 24 fps), 160 x 224, whose frames after the first are the model's drawing of it (another cloth texture, hair strands up to 0.6 px over, 0.5 px softer, another tone), so the pin, the ruler and the after check pass and the gate alone stands between a structure on it and the ramp. A flat figure has no redraw, so its cases are read on the gate and the ramp alone.
+`tests/video/test_wrap_blend.py`中的测试字符是73帧的合成固定空闲（72个单元和引脚，24 fps时的k = 12），160 x 224 第一个是模型的绘图（另一种布纹理，发丝直达0.6 PX，0.5 PX较软，另一种色调），所以PIN，尺子和After Check Pass和门 位于其上的结构和坡道之间。 一个扁平的数字没有重绘，因此它的箱子在大门和坡道上单独读取。
 
-| Case | Reading |
+| 案例 | 读取 |
 |---|---|
-| Tone and 0.5 px softness redrawn, the character breathing 6 px | residual 7.24x the median step; wrap 7.31x to 0.57x; largest ramp step 1.56x against the bound 2.0x; only the 12 ramp cells, the strip, the GIF and the WebP differ from `off` |
-| The whole redraw, with a 1 px line of contrast 24 at slope 1/3 moved 8 px on a flat patch of the torso | wrap 19.90x to 4.26x; the line's pixels are the filmed bytes |
-| An arm raised until four frames before the pin | where the arm is 40 degrees or more from the pin's it is the filmed arm; on the last cell (20 degrees off) its fringe changes by 1 level at most |
-| A 14x14 part moved 2 to 64 px on the flat figure, or only in the first frame, or only from frame 6 | byte for byte |
-| A 10x10 part moved 2 to 32 px on the redrawn character, or only in one end | byte for byte, the rest blended |
-| The 14x14 part (contrast 120) moved 16 px on the flat figure, nothing else redrawn | residual 2.34x; the gate holds the part, the ramp does not shrink the wrap: cut as filmed, warning line |
-| A 1 px line of contrast 24, 48, 96 moved 2, 8, 32 px on the flat figure | byte for byte |
-| Stripes every 5 px redrawn 0.8 px over and swinging 3 px inside the ramp | the swing is filmed |
-| A dark strand against the silhouette moved 7 px out on the transparent ground | byte for byte; over black alone it would be ramped |
-| Dots of 1 to 3 px, dotted lines, a ring, a wave, a cross, an anti-aliased, a light and a one-channel line moved 8 px on a flat patch, a line only in the first frame or only from frame 6 | 2 levels at most (0 for most; 1 for the ring and the wave; 2 for the anti-aliased line) |
-| The slope 1/3 line over decode noise of 4 levels on every frame, a 4 level/px gradient, the widest softness match (0.7 px), static grain of 3, a 1 px checker of plus or minus 4 | 3 levels at most (0 or 1 measured); with the noise the median step rises and the ruler alone keeps that clip as filmed (residual 1.44x) |
-| A strand on the transparent ground off the silhouette moved 3 and 8 px | byte for byte |
-| The character sliding into the model's drawing over the whole clip (each step a 72nd of the redraw) | largest ramp step 6.66x against the bound 3.37x: not used, cut as filmed, warning line |
-| The idle-still fixture, whose pin draws the first frame as it is | residual 0.0x: nothing done, every output the same bytes |
+| 音调和 0.5 px 软性重绘，字符呼吸 6 px | 残差中值 7.24x； 将 7.31x 包裹到 0.57x； 最大的斜坡步长 1.56x 对比 2.0x； 只有 12 个斜坡单元、条带、GIF 和 WebP 不同于 `off` |
+| 整个重绘，一个 1 斜坡上的 PX 对比度 24 线 1/3 在躯干 | 包裹 19.90X 到 4.26X 的平坦地块上移动了 8 像素； 线路的像素是拍摄的字节 |
+| 将臂升起到引脚 | 之前的四帧 或者更多来自针的它是拍摄的手臂； 在最后一个单元（关闭 20 度）上，它的边缘变化最多 1 级 |
+| A 14x14 部分在平面上移动了 2 到 64 像素 图，或仅在第一帧中，或仅在第 6 帧中 | 字节字节 |
+| A 10x10 部分移动 2 到重绘字符上的 32 px，或者仅在一端 | 字节字节，其余的混合 |
+| 14x14 部分（对比度 120）在平面数字上移动了 16 像素，没有其他重绘 | 残差 2.34x； 闸门装着零件，斜坡不收缩：切割成膜，警告线 |
+| A 1 px 线的对比度 24、48、96 移动 2, 8, 32 px 平面图 | 字节字节 |
+| 条带每 5 像素重绘一次 0.8 px 在斜坡内翻转 3 px | 摆动被拍摄 |
+| A 暗线对着轮廓在透明地面 | 字节上移动了 7 像素； 仅在黑色上，它将被斜坡 |
+| 1 到 3 px 的点，虚线，一个环，一个波，一个十字，一个 抗混叠，光线和单通道线在平面补丁上移动了 8 像素，仅在第一帧或仅从第 6 帧 | 2 级（大多数为 0；环和波 1；2 抗混叠线) |
+| 斜率 1/3 线对每帧 4 个电平的解码噪声，一个 4 level/px 梯度，最宽的软性匹配 (0.7 PX)，静态晶粒 3，正负 4 | 3 个水平的 1 px 检查器（0 或 1 个测量值）； 随着噪音，中值阶跃上升，标尺仅将该夹子保持在拍摄时（残差 1.44x） |
+| 在透明地面上的一股 Silhouette 移动了 3 和 8 像素 | 字节字节 |
+| 字符滑入模型绘图上的整个剪辑（每个步骤 a 第72条重绘）| 最大斜坡步长6.66X 针对绑定的3.37X：未使用，切割，警告线 |
+| 空闲静止装置，其引脚绘制第一帧 | 残差 0.0x：无完成，每次输出相同字节 |
 
-Cost: On a synthetic cut of 145 frames at 800 x 1120 (the test character scaled 5x), on an Apple M4 Max under a 1-minute load of about 15: the whole step takes 6.3 to 7.1 s, of which the ruler (every step of the cut at full size) takes 2.9 s. The pinned frame's grounds and 1 px ranges are computed once a clip; the K ramp cells are held as float RGBA (15 MB each at that size), one 7-channel ground and its 1 px range taking three 26 MB arrays a frame. No interpolator is called.
+成本：在 800 x 1120（测试字符缩放 5x）的 145 帧的合成切割上，在 1 分钟的 1 分钟负载下，在 Apple M4 Max 上：整个步骤需要 6.3 到 7.1 S，其中标尺（全尺寸切割的每一步）都需要 2.9 s。 固定框架的接地和 1 个像素范围在一个剪辑中一次计算； K 斜坡单元保持为浮动 RGBA（在该尺寸下每个 15 MB）、1 个 7 通道接地和 1 px 范围，每帧采用三个 26 MB 阵列。 没有调用插值器。
 
-Limits (what the gate reads as a redraw, and so ramps):
-1. A structure of contrast 12 or less, or one that does not stand 12 above its ground's own 1 px range: a faint part of contrast 8 changes by 7, of 11 by 10; a contrast 12 line by 11; on a 1 px checker of plus or minus 6 a contrast 24 line by 9 and a dotted line by 22.
-2. A move under 1 px in both x and y: a 14x14 part moved 1 px changes its edge column by 111; a 45 degree line moved (1, -1) by 22.
-3. Masking: where the other end has drawing of its own within 1 px of at least half this end's range (texture, an edge, a crossing structure): a 1 px line moved on the textured cloth keeps up to 36 levels (contrast 24), 7 (48), 3 (96), mostly hidden in the texture.
-4. Steep gradients: on 8 levels/px a contrast 24 line changes by 5 to 9, on 12 levels/px by 22.
-5. Noise only on the frames after a clean first frame (6 levels): 8 to 10 on a line. The pipeline does not make this case: the cut's first frame is the clip's own decoded first frame.
-6. The softness match blurs 0.7 px at most: a line moved on a redraw 1.0 px softer than the first frame keeps 8.6 (contrast 24), 1.9 (48), 0.6 (96).
-7. Redrawn hair strands are held by the presence test, so the wrap shrinks less than a ramp of everything would: on the synthetic idle the wrap ends at 7.35x where ramping all but the window test's holds would end at 2.2x.
+限制（大门读作重绘，以及斜坡）：
+1. 一种对比度为 12 或更少的结构，或一个不超过其地面 1 px 范围 12 的结构：对比度 8 的微弱部分 8 变化 7，11 乘 10； 对比 12 行 11； 在正负 6 的 1 px 检查器上，对比 24 行 9 和虚线 22。
+2. 在 X 和 Y 中的 1 px 下移动：移动 14x14 部分移动 1 px 将其边缘列更改 111； 一条45度线移动了（1，-1）22。
+3. 屏蔽：另一端在至少一半的范围内绘制了自己的绘图（纹理，边缘，交叉结构）：在纹理布上移动的 1 px 线保持多达 36 个级别 (Contrast 24), 7 (48), 3 (96), 大部分隐藏在纹理中。
+4. 陡坡：8 levels/px A 对比度 24 线变化 5 到 9，在 12 levels/px 上 22 变化。
+5. 噪声 仅在干净的第一帧（6 级）之后的帧上：一行上的 8 到 10。 管道不构成这种情况：切割的第一帧是剪辑自己解码的第一帧。
+6. 软性匹配模糊 0.7 PX 最多：在重绘 1.0 PX 上移动的线保持 8.6 （对比 24）、1.9 (48)、0.6 (96)。
+7. 重绘发线由存在测试收缩，因此包裹收缩的时间不超过所有内容：在合成怠速时，缠绕在 7.35x 处，除窗户测试的保持点将在 7.35x 处结束 2.2x。
 
-The loop report records `wrap_blend` on every pinned cut: `applied`, `why`, `K`, `cells` (the cells changed), `residual_ratio`, `wrap_ratio_before`, `wrap_ratio_after`, `ramp_step_max_ratio`, `bound_ratio` (all over the median step), `pose_share` (the share of the figure the two ends hold apart), `presence_share` (of the figure, what the presence test holds), `never_settled` (the share of the figure that never stands where the pin stands in the ramp), `equalize` (`sigma`, `blurred`: "still", "pin" or "none"), `after_check` ("passed" or "refused"), and `seconds`. Where it was not tried, `applied` is false and `why` records the reason ("--wrap-blend off", "--anchor body moves the cells off the place the pinned frame holds", or "the pin does not close: the clip is refused on it"). Other cuts (auto, periodic, fixed, one-shot, once, once-return, lifetime) are not read and their report has no `wrap_blend`. Strip metadata (`<name>.strip.json`) carries `wrap_blend: {cells, K}` where it applied, and the CLI summary carries `wrap_blend` (`applied`, `why`, `residual_ratio`, `wrap_ratio_before`, `wrap_ratio_after`). Because `source_projection` records the cut before the blend, reading a strip whose cells were changed by the blend is reported as processing that cannot be reproduced (`source-processing-unsupported`).
+循环报告记录每个固定切割上的 `wrap_blend`：`applied`、`why`、`K`、`cells`（细胞更改）， `residual_ratio`、`wrap_ratio_before`、`wrap_ratio_after`、`ramp_step_max_ratio`、`bound_ratio`（全程中值）、 `pose_share`（图中两端的份额分开），`presence_share`（图中，存在测试的状态），`never_settled`（从不站在引脚所在位置的数字的份额 斜坡）、`equalize`（`sigma`、`blurred`：“静止”、“引脚”或“无”）、`after_check`（“通过”或“拒绝”），以及 `seconds`。 未尝试的地方，`applied`为假，`why`记录原因（“--wrap-blend关闭”，“--anchor身体将单元移离固定帧所持有的位置”， 或“PIN 未关闭：该夹子被拒绝”）。 其他切割（自动、定期、固定、一击、一次、一次返回、生命周期）不被读取，他们的报告没有 `wrap_blend`。 条带元数据（`<name>.strip.json`）在应用时携带`wrap_blend: {cells, K}`，CLI摘要携带`wrap_blend`（`applied`，`why`， `residual_ratio`，`wrap_ratio_before`，`wrap_ratio_after`）。 因为 `source_projection` 记录了混合前的切割，因此将细胞被混合改变的条带报告为无法再现的处理 (`source-processing-unsupported`)。
 
-A `video-loop: warning:` line is emitted under two conditions. When the after check refuses the blend because a step into or through the ramp exceeds the bound or the wrap does not shrink, the cut is written as filmed, `wrap_blend.after_check` is set to "refused", and the warning states that the wrap blend was not used, why, and the measured numbers. When the wrap remains over `--seam-max` after blending because the two ends hold a part apart, the blend is applied anyway and a warning line reports that condition along with the share of the figure held as filmed.
+在两种条件下发射 `video-loop: warning:` 线。 当 After Check 拒绝混合时，因为进入或通过斜坡的步骤超过了绑定或包裹不收缩，切割写成成膜时，`wrap_blend.after_check` 设置为“拒绝”，并且警告指出未使用包裹混合物、原因和测量值 数字。 当包裹在混合后保持在 `--seam-max` 上时，因为两端将一个部分分开，但无论如何都应用了混合物，并且一条警告线报告了该条件以及拍摄的图形份额的份额。
 
-## 7. Held cells: a picture shown again, and a cut at a higher rate
+<a name="7-held-cells-a-picture-shown-again-and-a-cut-at-a-higher-rate"></a>
+## 7. 保持单元格：再次显示的图片，以及更高速率的切割
 
-A clip can show one frame two or three times in a row: a video model that stalls, a rate carried to another by repeating frames (20 fps carried at 24 repeats one frame in six), or a cut mapped to a higher rate by taking the nearer frame. Played, the motion stops on that picture and jumps on. Every way the engine delivers frames now delivers no picture shown again by default. `video-loop` reads every cut it makes for held cells (loops that are periodic, fixed, or pinned; one-shot, once, and once-return cuts; and so every cut `video-set` makes and every clip of `video` cut through `video-frames` and `video-loop`) and makes those cells again as the frames between the pose before them and the pose after (`sprite_gen/video/held_fill.py`). A loop is read as a ring: a run that ends on its last cell, and a last cell that shows its first cell's picture (a cut one cell too long), are made again too, the first cell never changed. Once the cut's repairs have run, it is read again and a run a repair left is made again the same way. `video-cycle-align` (and `video-set --align-cycles auto`) aligns loops as filmed and fills each loop as aligned at the end. `video-set` cuts the walks and runs it aligns as filmed and lets the alignment fill them. `video-stop` makes a stalled stop's held cells again. `scene-render` gives a layer cut from a filmed clip at the scene's times where its cells would show again.
+一个剪辑可以连续显示一帧两到三次：一个视频模型停滞，通过重复帧（24 帧以 24 倍重复一帧重复一帧）携带的速率，或者通过取近帧来映射到更高速率的切割。 播放，动作在那张照片上停止并跳上去。 默认情况下，发动机提供帧的每一种方式都不会再次显示图片。 `video-loop` 读取它为固定单元（周期性、固定或固定的环路；一击、一次和一次退回切割的循环）；因此每次切割 `video-set` 都会进行和每个剪辑的剪辑。 `video` 切断 `video-frames` 和 `video-loop`），并再次将这些单元作为它们之前的姿势和之后的姿势之间的帧（`sprite_gen/video/held_fill.py`）。 循环被读取为环：在其最后一个单元格上结束的运行，以及显示其第一个单元格图片的最后一个单元格（剪切一个单元格太长），也再次创建，第一个单元格从未改变。 一旦切割的维修运行，它会再次读取并以同样的方式再次进行一次运行修复。 `video-cycle-align`（和 `video-set --align-cycles auto`）将环路对齐，并在末端对齐每个环。 `video-set` 切割行走并运行它以拍摄方式对齐并让对齐填充它们。 `video-stop` 再次使停滞的停留单元成为停滞的单元。 `scene-render` 在场景的时间段内，从拍摄的剪辑中剪下一层，其单元格将再次显示。
 
-An effect's lifetime, a Grok clip (`video`, `video-extend`, `video-edit`, `video-resume`) and `face-bake` are read and warned, not filled. A hold the motion means (a run longer than `HOLD_MAX` 3 cells, a cut drawn on twos or threes, the opening and closing pose of a cut played once, `hold_last`, atlas clones) stays as filmed and is listed in the strip's `holds`. The default step of the pipeline is: find the held cells, fill them, repair the cut, read it again; the cut's line to the person is its poses over its cells. `--fill-held off` cuts as filmed.
+效果的生命周期，grok 剪辑（`video`、`video-extend`、`video-edit`、`video-resume`）和 `face-bake` 被读取和警告，而不是填充。 a 保持运动方式（运行时间长于 `HOLD_MAX` 3 个单元格，两三位或三分制的切割，切割的开闭姿势，`hold_last`，阿特拉斯克隆）保持拍摄并列出 在地带的 `holds` 中。 管道的默认步骤是：找到保留的单元格，填充它们，修复切割，再次阅读； 切割对人的线是它在细胞上的姿势。 `--fill-held off` 切割成拍摄。
 
-### The reading
+<a name="the-reading"></a>
+### 读数
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么 |
 |---|---|---|
-| The same picture | A step where at most `CHANGED_MAX` 0.5 % of the subject's pixels change by more than `PIXEL_SAME` 0.1 (premultiplied RGBA). This is read twice: on the analysis thumbnail used to choose the cut (96 px on the longer side) and on the frames as cut. It is the same picture only where both readings say so. | A textured synthetic figure, each pose shown three times, is encoded by libx264 at crf 18, 23 and 28 and keyed by `video-frames`. A frame shown again changes no thumbnail pixel by more than 0.008, 0.020 and 0.051, and changes 0.012 %, 0.049 % and 0.11 % of the frame's subject pixels by more than 0.1. An arm 8 px thick on a 120 x 140 figure grown by one pixel changes 1.2 % of the thumbnail's subject pixels over 0.1 and 0.38 % of the frame's: the thumbnail separates it. |
-| Not a distance over the mass | `nonloop.STABLE_MAX` (0.025), the once cut's settled end, is not the rule | The arm's pixel reads 0.003 of the subject's mass: under it, so the rule would call it held. |
-| Where read | On the cut's frames as loaded, before an anchor moves each frame apart, and again on the cells delivered | An anchor shifts each frame of a pair by its own amount: a picture shown again would no longer read as one. |
-| Read as a ring | A loop's last cell and its first cell are read as a run when they show one picture, and a run that ends on the last cell has its next pose in the first cell, across the wrap. The first cell is never changed. A cut played once (one-shot, once, once-return) reads no wrap. | The wrap is a step the loop plays like any other: from a picture to the same picture it is a picture shown again. A cut one cell too long (its last cell shows its first cell's picture, `held_fill.wrap_same`) is only seen at that pair, so the wrap is read on the cut's frames as filmed. |
-| A move under a thumbnail pixel | A whole figure that moves less than a thumbnail pixel is read on the frame as cut. It is not the same picture. A small part moved a pixel or so reads as the same picture on both. | A synthetic walker moving away in a frame 280 px wide changes 4.9 % of the frame's subject pixels over 0.1 in a step that changes none of the thumbnail's. Two or three pixels of a hand on a large frame play as a hold. Made again between its neighbours, it plays the same. |
+| 相同图片 | 最多 `CHANGED_MAX` 0.5 的百分比变化超过 % `PIXEL_SAME` 0.1（预乘RGBA）。 读取两次：用于选择切割的分析缩略图（较长的一侧为 96 像素）和在框架上作为剪切。 只有在两个读数都这么说的情况下，它才是相同的图片。 | 一个纹理合成图，每个姿势显示三遍，由 libx264 在 CRF 18、23 和 28 处编码，并由 `video-frames` 键入。 再次显示的帧将不超过 0.008、0.020 和 0.051 的缩略图像素，并更改 0.012 %、0.049 % 和 0.11 帧的主体像素的百分比超过 0.1。 120 x 140 的 ARM 8 px 厚度由 1.2 生成的 120 x 140 数字在 0.1 和 0.38 % 框架的：缩略图将其分开。 |
+| 不超过质量 | `nonloop.STABLE_MAX` (0.025) 切割的结尾，不是规则|的手臂的像素读取0.003的主体的质量：在它下面，所以规则称它为保持。 |
+| 读取 | 时，在已加载的切割帧上，在每个帧分开前移动，然后在单元格上再次移动 | 一个锚点移位 一对的每一帧都按自己的数量：再次显示的图片将不再读作一个。 |
+| 读取为环 | 一个循环的最后一个单元及其第一个单元在显示图片时被读取为运行，并且运行结束 在最后一个单元格上的第一个单元格中的下一个姿势，跨包装。 第一个单元格永远不会改变。 一次切割播放（一次，一次，一次返回）显示没有包装。 | 包装是循环播放的步骤：从图片到同一图片，它又是一张图片。 一个切割一个单元格太长（它的最后一个单元格显示了它的第一个单元格的图像，`held_fill.wrap_same`）仅在该对处看到，因此在切割的帧上读取了包装。 |
+| A 在缩略图像素下移动 | 移动小于缩略图像素的整个图形将在帧上读取。 这不是同一张照片。 一小部分移动了一个像素左右，在两者上都显示为相同的图片。 | 一个合成的步行者在一个帧中移动 280 px 宽度变化 4.9 帧的主体像素的百分比 0.1 中的百分比 缩略图。 大画面上的手上的两到三个像素可作为保持。 在它的邻居之间再次制作，它的播放方式相同。 |
 
-The record, `held_fill` in the loop report and in the strip metadata (the strip's without each try): `cells`, `poses` (the cells less the ones showing the picture before them; a loop's last cell that shows its first cell's picture is not counted as a pose) and `held_runs` (each run's first cell and how many) of the cells as delivered; `before`, the same of the cut as filmed with each run `filled` or `why` not (and the `faults` its frames between were refused for), each run kept as the motion means it carrying `keep` (its kind; `held_fill.KEEPS` names the kinds: `motion-hold`, `drawn`, `opening`, `closing`), and `before.wrap`, the run across the wrap (`start`, `length`, `joined`, `filled`, `made`); `wrap_held`, which says the cut as filmed showed one picture across its wrap; `made`, the cells made; `unmade`, the cells left for want of RIFE with the install line; `again`, the cut read again after its repairs (`before`, `made`, `frames`, `cells`, `poses`, `held_runs`); `out_fps`, the rate asked (below). The loop report also records `cut_args`, every argument the cut was asked with, which `loop.cut_again` uses to cut the same frames again. The strip metadata (`<name>.strip.json`) also records `holds`, a list of `{from, to, kind, reason}`, one per kept run, as cells of the strip (`from` and `to` both included; `held_fill.intended(record)` gives the runs, `held_fill.strip_holds` maps them onto the strip's cells; `inspect-holds` and `scene-render` read it as holds meant), and `fps`, the strip's exact rate (cells over the cycle's seconds, rounded to 6 places), next to `delay_ms`, which stays rounded to hundredths. `video-loop` prints `held_fill.poses_cells` (`27/27`) and `before` in its summary; `video-set` puts `loop.poses` on each item, those of the loop as delivered. In the curation view (a loop's `cycle/` imported with `unpack-atlas --pngs-dir`), the card of each cell made says `(made)` and of each cell still showing the picture before it `(held)`. A stop (`video-stop`) is read the same way and by default (`--fill-held auto`) makes each held run's cells after its first again with RIFE between the run's first cell and the next pose, as `video-loop` makes a cut played once; the opening pose, the closing still, a run longer than three cells and a clip drawn on twos or threes are kept, `--fill-held off` plays every frame as filmed with a warning line for each held run, and its sidecar records `held_fill` and `holds`.
+记录中，循环报告中的 `held_fill` 和条带元数据（条带没有每次尝试）：`cells`，`poses`（单元格较少显示在它们之前的图像；循环的最后一个单元格 这表明它的第一个小区的图片不被算作一个姿势）和 `held_runs`（每个运行的第一个单元格和多少个）被传递的单元格； `before`，与每次运行 `filled` 或 `why` 拍摄的切割相同 not（以及 `faults` 的帧之间被拒绝），每次运行都保持为运动 意思是它携带`keep`（它的种类；`held_fill.KEEPS`命名为：`motion-hold`，`drawn`，`opening`， `closing`）和`before.wrap`，跨全包运行（`start`，`length`，`joined`， `filled`，`made`）； `wrap_held`，它说拍摄时的剪辑在其包装中显示了一张照片； `made`，细胞制造； `unmade`，因安装线而缺少充足的电池； `again`，修理后再读一次（`before`，`made`，`frames`，`cells`， `poses`，`held_runs`）； `out_fps`，问的速率（下）。 循环报告还记录了 `cut_args`，每个参数都被要求使用，`loop.cut_again` 用哪些参数再次切割相同的帧。 条带元数据（`<name>.strip.json`）还记录了`holds`，`{from, to, kind, reason}`的列表，每次运行一个，作为条带的单元格（`from`和 包括 `to`；`held_fill.intended(record)` 给出运行，`held_fill.strip_holds` 将它们映射到条带的单元上；`inspect-holds` 和 `scene-render` 将其读取为 持有意味着），以及 `fps`，条带的精确速率（循环秒内的单元格，四舍五入到 6 个位置），位于 `delay_ms` 旁边，它保持四舍五入到百分之一。 `video-loop` 在其摘要中打印 `held_fill.poses_cells` (`27/27`) 和 `before`； `video-set` 将 `loop.poses` 放在每个项目上，交付的循环中的项目。 在Curation视图中（一个循环的`cycle/`导入`unpack-atlas --pngs-dir`），每个单元的卡片上写着`(made)`，每个单元格仍然显示之前的图片 `(held)`。 一个stop (`video-stop`) 以相同的方式读取，默认情况下(`--fill-held auto`) 使每个保持运行的单元再次在运行的第一个单元和下一个姿势之间进行 `video-loop` 进行一次剪辑； 打开的姿势，关闭的静止，运行时间超过三个单元格和一个三或三的夹子被保留，`--fill-held off` 播放每帧，每帧都播放一条警告线，其边车记录 `held_fill` 和 `holds`。
 
-### The fill: `--fill-held auto` (default), `off`
+<a name="the-fill---fill-held-auto-default-off"></a>
+### 填充：`--fill-held auto`（默认），`off`
 
-| Rule | Value | Why |
+| 规则 | 值 | 为什么|
 |---|---|---|
-| A run's cells made | Cell c of a run from cell a to the next pose b, at t = (c - a)/(b - a) between a and b: a run of two half way, of three a third and two thirds | The cut keeps its length, its beat and its first cell: a made cell stands where a held cell stood, on its own time. |
-| Kept: a hold the motion means | A run longer than `HOLD_MAX` 3 cells | A drawing held on threes is three frames ([held.py](../sprite_gen/video/held.py)); longer is a pause the motion makes. A shorter pause meant as one is filled: `--fill-held off` keeps it. |
-| Kept: a cut drawn on twos or threes (`drawn`) | Every run, where the cut's held-drawings reading (`cycle_drawings`, else the clip's `drawings`: [held.py](../sprite_gen/video/held.py), which `video-cycle-align` reads) gives a hold of 2 or 3 and every run is that many cells, but one cut short at the cut's first or last cell | Limited animation: each drawing shown as long as the next, played at its own rate as filmed (section 4). A clip carried to a higher rate by repeating frames reads a hold too (a synthetic walk at 24 fps carried to 60 by the frame under each time reads a hold of 2), but its runs are two and three cells by turns: it is filled (60 poses over 60 cells). A clip that stalls now and then reads no hold (hold 1). |
-| Kept: the ends of a cut played once | A run that opens or closes a one-shot, once or once-return cut | The rest before the action and the pose it ends on are the cut's. |
-| The wrap | A loop is read as a ring. A run that ends on the loop's last cell is made again between the run's first cell and the loop's first cell (its next pose is the first cell, across the wrap); the first cell is never changed. A cut one cell too long, where the last cell (or last cells) shows the picture of the first cell: those last cells are made again between the cell before them and the first cell, and the first cell stays; this is read on the cut's frames as filmed (`held_fill.wrap_same`). A run joined across the wrap (cells at the end plus cells at the start, all one picture) longer than `HOLD_MAX` 3 cells in total is a hold the motion means: both parts are kept as filmed. A frame made at the wrap is judged as every frame the fill makes; refused, the cells are kept as filmed and a `warning:` line names them and the faults. | Played, the wrap is a step like any other, and a step from a picture to the same picture stops the motion there. A run is made again toward the first cell, never over it. |
-| A frame made, judged | `align.measure_made` and `interpolation_quality.faults` (smear, outline, ghost, hole, doubled), the alignment's own | One acceptance policy for every frame RIFE makes (section 4). |
-| A part standing still, kept still (`still_kept`) | The outline pixels both frames draw in one place in one colour (solid at alpha 128, within 24 levels) must be drawn there in the frame made, within a pixel, for at least `STILL_KEPT_MIN` 0.8 of them in every window a tenth of the body high that holds 12 or more; else the fault `contact` | A foot planted or a hand on a ledge stays where it stood. A synthetic in-between that drags a planted foot 3 px along the floor keeps 0.50 of its window; one off by a pixel, 1.00. |
-| A picture of its own (`same_picture`) | The frame made must not read as the same picture (the reading above) as either frame it is made between or as the cell delivered before it (in a run of three, at `--out-fps` or in an air retimed with `--air-retime`, that can be a frame made too); else the fault `held` | An interpolator that gives back a frame it was handed, or one picture at two times, makes no frame between. Taken, the cell would be counted as made and still show the picture beside it. On a synthetic stalled walk (runs of two and three cells) whose interpolator gives back the frame before, both runs are kept as filmed (24/27 poses/cells). Each first cell is tried at its own time and then only later within half a cell (0.5 to 0.7, and 0.3333 to 0.45). `warning:` lines name cells 5-6 and 14-16. A synthetic fall that sinks less than a pixel in half a frame shows the frame before it again at 0.5 and 0.55, and is made at 0.6. |
-| A frame refused | Made again at the fraction of `RETIME_T` nearest its own within half a cell of it, its ghost band under `RETIME_WINDOW_MAX` (section 4's bar for a frame made off its time). One refused as `held` is made again only on the side away from the picture it showed (later where it showed the frame before or the cell before it, earlier where it showed the frame after), and not again where it showed both. Else the run is kept as filmed, with a warning naming the cells and the faults | A frame half way that RIFE cannot draw is often clean nearer one side. The frames between run from one pose to the next, so a fraction nearer a picture a frame showed again shows it too. On the cuts of eight tests that reach the binary through the default fill (`rife-v4.6`), trying every fraction within half a cell ran the binary 214 times. The side rule runs it 124 times and makes the same cells (3.10.0, which took such frames, ran it 90 times). |
-| Whole or not at all | A run is made whole or kept whole | Half made, it would step back to the held picture and on again. |
-| Order | After the anchor and `source_projection`, before the ghost screen, the wrap blend, the part pop and the jump repair. Then, once the repairs have run (the jump repair, the ghost RIFE frames, the eased retime, the overlapped wrap, the wrap blend, the part pop, the seam bridge), the cut is read again for held cells and a run a repair left is made again the same way (`held_fill.again`, below). | Everything that reads the flow and the wrap reads the cut as it will play, and a run the repairs leave is filled too. |
-| No RIFE | The held cells are delivered as filmed, the cut passes, and a `warning:` line names the motion, the cells and `sprite-gen rife install`; `held_fill.unmade` records them | Never a failure, never silent. |
-| `--fill-held off` | Cut as filmed, byte for byte as before, with no read again after the repairs; the reading is recorded all the same. For `video-cycle-align` it delivers the aligned loops as they come out of the alignment; for `video-stop` it plays every frame as filmed, as before, with a warning line for each held run. | |
-| Byte for byte | A cut with no held cell is delivered as before: six synthetic cuts (a fixed and a periodic walk, a one-shot hop, a pinned swing, a once fall, a once-return swing) are pinned to their decoded pictures on the engine before the change (commit 886936e): every frame of the strip PNG, the GIF, the WebP and the `cycle/` cells, decoded to RGBA, with each frame's size and the frame count. The test no longer pins the file bytes because the same pixels are written as different PNG bytes on Linux and on macOS (zlib differs), though on each platform the engine before the change and this one still write identical files (`tests/video/test_held_fill.py`). Those pins hold, the strip metadata only growing `fps` and `holds`. A stop with no held cell is the same pictures as before. A set whose loops show no held cell is aligned as before, pinned by a picture digest measured on the engine before this change (commit 4f5ccd5). | |
+| A 运行单元使 | 单元格的运行从单元 A 到下一个姿势 b,在t = (c - a)/(b - a)之间的a和b之间的两个半径的运行，三分之一和三分之二的运行 | 切割保持其长度，节拍和第一个单元：一个被固定的单元所在的位置， 在自己的时间。 |
+| 保持：A 保持运动意味着 | A 运行时间长于 `HOLD_MAX` 3 个单元 | 三帧的图是三帧（[held.py](../sprite_gen/video/held.py)）； 更长的是动作的停顿。 一个更短的暂停意味着填充：`--fill-held off` 保留它。 |
+| 保持：两或三的切割 (`drawn`) | 每次运行，切割的保持图读数 （`cycle_drawings`，否则剪辑的`drawings`：[held.py](../sprite_gen/video/held.py)，其中 `video-cycle-align` reads) 提供 2 或 3 的 2 或 3，但在切割的第一个或最后一个单元格中缩短了一个 | 有限动画：每幅图画只要下一个显示的长图，以自己的速度播放，则以其自己的速率播放 拍摄（第 4 节）。 通过重复帧进行的剪辑也读出一个保持（24fps的合成步行速度，每次读取2次保持2），但是它的运行是两个和三个单元格：它被填充（60个姿势超过60 细胞）。 一个片段现在停止，然后显示为 NO HOLD（按住 1）。 |
+| 保持：一次切割的结束 | 打开或关闭一次或一次返回切割的运行 | 动作和结束前的姿势是切割的。 |
+| 包裹 | 一个环被读为环。 在循环的最后一个单元上结束的运行在运行的第一个单元和循环的第一个单元之间再次进行（它的下一个姿势是第一个单元，跨包装）； 第一个单元格永远不会改变。 一个切割一个细胞太长了，最后一个细胞（或最后一个细胞）显示了第一个细胞的图像：最后一个细胞在细胞之前的细胞和第一个细胞之间重新制作，第一个细胞停留； 这在拍摄时在切割的框架上读取（`held_fill.wrap_same`）。 跨包装连接的跑步（结束时加上单元格，所有一张图片）总共比 `HOLD_MAX` 3 个单元长是一个 HOLD 运动手段：两个部分都保持为拍摄。 在包裹处制作的框架被判断为填充物的每一帧； 被拒绝，电池被保留为拍摄，`warning:` 线命名它们和故障。 | 播放，包装与其他任何步骤一样，从图片到同一图片的一步停止了动作。 再次跑向第一个单元格，从不超过它。 |
+| A 帧，判断 | `align.measure_made` 和 `interpolation_quality.faults`（涂抹、轮廓、幽灵、孔、倍数）， 对齐自己的 | 对每一帧 RIFE 制定的一项接受政策（第 4 节）。 |
+| 静止不动的部分（`still_kept`） | 轮廓像素两帧绘制在一处 一种颜色（在 alpha 128 内，在 24 级以内）必须绘制在一个像素内的框架中，对于至少 `STILL_KEPT_MIN` 0.8 在每个窗口中，每个窗口的十分之一高 12 或更多； 否则故障 `contact` | 一脚种植或一只手停留在它所在的位置。 将一只种植的脚拖到地板上的合成中间物将 0.50 保持在窗户； 一像素一像素，1.00。 |
+| 自己的图片 (`same_picture`) | 所制作的帧不得读作与其之间或在其之前交付的单元格之间的图像（上面的读数）相同的图片（上面的读数） 三、在 `--out-fps` 或使用 `--air-retime` 重新定时的空气中，也可以制作框架）； 否则故障 `held` | 一个插值器，它回馈了一个帧，或者一张图片两次，在两者之间没有帧。 拍摄时，单元格将被计数为制作，并且仍然显示旁边的图片。 在内插器回馈框架的合成停滞行走（两个和三个单元的运行）上，两个运行都保持为拍摄（24/27 poses/cells）。 每个单元在自己的时间进行尝试，然后仅在半个单元内（0.5 到 0.7 和 0.3333 到 0.45）。 `warning:` 线路命名单元格 5-6 和 14-16。 在 0.5 和 0.55 处，合成的下沉小于一个像素的半帧会再次显示其之前的帧，并在 0.6 制造。 |
+| 一帧被拒绝 | 在 `RETIME_T` 的分数处再次制作，在它的半个单元内，它的幽灵带 `RETIME_WINDOW_MAX` （第 4 节的条形图表示其时间）。 一个拒绝，因为 `held` 仅在远离其显示的图片的一侧再次制作（后来它显示了之前的帧或之前的单元格，在它之后显示了框架的位置），而不是再次显示两者的位置。 否则，运行时将保持为拍摄，并带有一个警告命名电池和故障 | 一帧中，Rife 无法绘制的框架通常更接近一侧清洁。 从一个姿势到下一个姿势之间的帧，所以更接近一帧显示的图片的分数也再次显示了它。 在通过默认填充（`rife-v4.6`）到达二进制文件的八个测试中，尝试半个单元格内的每个分数都运行了 214 次二进制文件。 边规则运行它 124 次并制作相同的单元（采用这样的帧的 3.10.0 运行它 90 次）。 |
+| 整个与否 | 整个运行或保持整个 | 一半 保留的图片和再次打开。 |
+| 订购| 和`source_projection` 之前的幽灵屏幕，包裹混合，部分弹出和跳跃修复。 然后，一旦修复运行（跳跃修复，幽灵 rife 框架，简化的重新计时，重叠的包裹，包裹混合，部分弹出，缝桥），再次读取切割以保持单元格，并再次以相同的方式进行修复。 （`held_fill.again`，下）。 | 读取流和包裹的所有内容都将播放，并且运行维修离开也被填充。 |
+| NO RIFE | 将保持的细胞作为成膜、切割通过和`warning:`线命名 运动，细胞和 `sprite-gen rife install`； `held_fill.unmade` 记录它们 | 从来没有失败，从不沉默。 |
+| `--fill-held off` | 像以前一样，字节对字节，在后面没有再读 维修； 读数都是一样的。 对于 `video-cycle-align`，它提供了对齐的环路，因为它们脱离了对齐； 对于 `video-stop`，它像以前一样播放每一帧，并为每次保持运行带有警告线。 | |
+| 字节字节 | 无固定单元的切割按以前交付：六个合成切割（固定和周期性步行，一个单次跳跃，一个固定 摆动，一次下跌，一次回归）被固定在引擎上的解码图片（提交886936e）：条带PNG、GIF、WebP和`cycle/`的每一帧 单元格，解码为 RGBA，每个帧的大小和帧数。 测试不再固定文件字节，因为相同的像素在 Linux 和 macOS 上以不同的 PNG 字节写入（zlib 不同），尽管在每个平台上更改引擎之前的引擎和这个仍然写入相同的文件（`tests/video/test_held_fill.py`）。 这些引脚保持，条带元数据仅增长 `fps` 和 `holds`。 没有保持单元格的站点与以前相同的图片。 一个循环显示没有保持单元的集合，由在此更改之前在引擎上测量的图片摘要固定（提交 4f5ccd5）。 | |
 
-A cut whose cells were made is read by the seam gate on its rendered cells (`seam_measurement`), restoration from
-the source frames (`video-loop-repair`) reads it as `source-processing-unsupported`, and `video-cycle-align` reads
-its drawings on its own cells, not on the clip's hold.
+将其细胞制作的切割由其渲染单元上的接缝门读取（`seam_measurement`），从中恢复
+源帧（`video-loop-repair`）读取它为`source-processing-unsupported`，`video-cycle-align` 读取
+在它自己的单元格上的图纸，而不是在夹子上。
 
-### Read again after the repairs
+<a name="read-again-after-the-repairs"></a>
+### 修复后再次读取
 
-The fill runs where it ran before: after the anchor and `source_projection`, before the ghost screen, the wrap blend, the part pop and the jump repair. The repairs that follow (the jump repair, the ghost RIFE frames, the eased retime, the overlapped wrap, the wrap blend, the part pop, the seam bridge) are unchanged: they keep the cut's cell count and beat and are not a fill. They can still leave a run the first fill did not see. So once they have run, the cut is read again for held cells, and a run a repair left is made again the same way, judged the same way, with the same keeps. This is `held_fill.again`, recorded as `held_fill.again` in the loop report and the strip metadata (`before`, `made`, `frames`, `cells`, `poses`, `held_runs`). Its `warning:` lines start with `read again after the repair:`. Where this read finds a run, it also reads the hold of the cut as it now plays, between its drawings: the same reading the seam and the step gate take (`drawing_firsts` in `video-loop`). The hold is read only where the read finds a run. Where that reading gives a hold of 2 or 3 and every run it found is that many cells long, the runs are kept as filmed, with the keep `drawn` (the same keep a cut drawn on twos or threes gets from the first fill), and listed in the strip's `holds`. This is why: a walk drawn on twos whose repeats are redrawn a pixel aside reads as a drawing a frame as filmed, so the first fill keeps nothing; once the anchor moves its frames back, a pair reads as one picture. Making that pair again turned the walk into frames drawn one by one, and the seam read on its cells then refused a loop that closes.
+填充在它之前运行的地方运行：在锚点和 `source_projection`，在幽灵屏幕之前，包裹混合，部分弹出和跳跃修复。 随后的维修（跳跃修复、幽灵 rife 框架、简化的重新计时、重叠的包裹、包裹混合、部分弹出、缝桥）不变：它们保持切割的细胞计数和节拍，而不是填充物。 他们仍然可以在第一次填充没有看到的情况下留下。 因此，一旦它们运行，再次读取切割的单元格，然后以相同的方式再次进行修复，以相同的方式判断，相同的保持。 这是 `held_fill.again`, 记录为 `held_fill.again` 在循环报告和条带元数据（`before`, `made`, `frames`, `cells`, `poses`, `held_runs`)。 它的 `warning:` 行以 `read again after the repair:`。 在这个读数找到一个运行的地方，它还读取了它现在播放的剪切的位置，在它的图纸之间：相同的读取接缝和步进门（`drawing_firsts` in `video-loop`）。 在读取找到运行时，保持只读。 读数为2或3的位置，并且发现的是许多单元长，运行保持成拍摄，使用保持 `drawn` （相同的保持从第一次填充中绘制的两个或三个的切割得到），并在条带中列出 `holds`。 这就是为什么：在重复画面的两个人身上画的步行将像素放在一边，将其读作绘制的框架，因此第一个填充物不保留； 一旦锚将其框架向后移动，一对将作为一张图片读取。 使那对再次将步行变成一个画框，然后在其单元上读取接缝，然后拒绝关闭的环路。
 
-A filmed ghost the repair gave way to the frame beside it (its frame between was already refused, `ghost_given_way`) is not tried again; its own warning already names it. `--fill-held off` turns the read-again off too.
+一个拍摄的幽灵修复让位于它旁边的框架（它的框架已经被拒绝了，`ghost_given_way`）没有再试过； 它自己的警告已经给它命名了。 `--fill-held off` 也将重新读取。
 
-Measured on the tests' synthetic walker without a staff: its repairs left four runs and one wrap step showing a picture again, 42/48 poses/cells. Read again, it is 48/48.
+在测试的合成步行者上测量的没有工作人员：它的维修留下了四次跑步和一次包装步骤，再次显示一张图片，42/48 poses/cells。 再读一遍，是48/48。
 
-### An alignment: aligned as filmed, filled at the end
+<a name="an-alignment-aligned-as-filmed-filled-at-the-end"></a>
+### 对齐方式：对齐成膜，在末端填充
 
-`video-cycle-align` (and `video-set --align-cycles auto`) makes its frames between from frames as filmed, never from frames the fill made. When `video-loop` cuts a loop (not a cut played once, not an effect's lifetime) at the clip's rate (no `--out-fps`) and its held cells were made again (`held_fill.made`, or `held_fill.again.made`), once the filled cut has passed every gate and its GIF and WebP are written `video-loop` cuts the clip's frames a second time with `--fill-held off`, using its report's `cut_args` and `frames_dir` through `loop.cut_again` (no provider call). That cut is built in `.cycle.source.cut/` beside the loop; if it takes the same frames of the clip as the first (`cycle_drawings` start and length), its frames, strip (`<name>.strip.png`) and strip record (`<name>.strip.json`) are put in place as `cycle.source/` by one rename and `.cycle.source.cut/` is removed, while the delivered loop (`cycle/`, strip, strip record, GIF, WebP) stays the filled one. Stderr announces the second cut before its lines and notes when `cycle.source/` is kept. The loop report and printed summary JSON record `cycle_source`: `kept` (`true`), `dir` (`cycle.source`), `fill_held` (`off`), `cells` (cells of the cut with the fill off), `made_before` (`held_fill.made`), or `kept` (`false`) and `why` with a warning on stderr when the second cut fails or takes other frames (the filled loop is still delivered).
+`video-cycle-align` （和 `video-set --align-cycles auto`) 将其帧之间的帧与拍摄时的帧之间进行，从不从帧中进行填充。 何时 `video-loop` 以剪辑的速率切割一个循环（不是一次播放，不是效果的寿命） `--out-fps`) 并再次制作了它的保管单元（`held_fill.made`，或 `held_fill.again.made`)，一旦填满的切口通过了每个门，它的 GIF 和 WebP 被写入 `video-loop` 第二次剪辑剪辑的框架 `--fill-held off`, 使用其报告的 `cut_args` 和 `frames_dir` 通过 `loop.cut_again` （没有提供者电话）。 那个切口是内置的 `.cycle.source.cut/` 在循环旁边； 如果它采用与第一个相同的剪辑帧（`cycle_drawings` 开始和长度），它的框架，条带（`<name>.strip.png`）和条带记录（`<name>.strip.json`) 被放置在适当的位置 `cycle.source/` 一改名和 `.cycle.source.cut/` 被移除，而传递的循环（`cycle/`, strip, strip record, gif, webp) 保持填满之一。 stderr 宣布在其行和音符之前的第二次剪辑 `cycle.source/` 被保留。 循环报告和打印摘要 JSON 记录 `cycle_source`: `kept` (`true`), `dir` (`cycle.source`), `fill_held` (`off`), `cells` （切割的单元格与填充关闭）， `made_before` (`held_fill.made`)，或 `kept` (`false`) 和 `why` 当第二次切割失败或采用其他帧时，在 STDERR 上发出警告（填充的循环仍在传递）。
 
-Where `cycle.source/` beside a loop holds a strip record showing no cell was made, `video-cycle-align` aligns from it and cuts nothing, so the clip's frames are not needed where the set is aligned (an app that cuts in one place and aligns in another carries `cycle.source/` with the loop's cycle frames, strip, strip record and report). Only where `cycle.source/` is not there (a loop cut by 4.1.0 or earlier, one whose second cut failed, or a folder not carried along) is a loop never aligned whose held cells `video-loop` made again cut again from the clip's frames with `--fill-held off`, using its report's `cut_args` and `frames_dir` (no provider call), kept as `cycle.source/` (its frames, strip and strip record) and aligned. `cycle_align.cut_again` records it only when the alignment itself cut again: `report`, `fill_held` (`off`), `cells`, `made_before`. Where it cannot be cut again (no report beside it, a report from before cuts recorded their arguments, frames moved, the cut again took another window of frames), the alignment stops, names the loop and why, and says: carry the `cycle.source/` `video-loop` kept beside it (its cut with the fill off), or cut it again with `video-loop --fill-held off` and align that.
+哪里 `cycle.source/` 在一个循环旁边有一个条形记录，显示没有制作单元格， `video-cycle-align` 从它对齐并没有切割，因此在对齐集合的地方不需要剪辑的框架（一个应用程序在一个地方进行剪切并在另一个地方对齐 `cycle.source/` 与环路的循环框架、条带、条带记录和报告）。 只有在 `cycle.source/` 不存在的情况下（由 4.1.0 或更低版本切割的循环，第二次切割失败或未随身携带的文件夹）是一个从不对齐的循环 `video-loop` 再次从 用 `--fill-held off`剪辑帧，使用其报告的 `cut_args` 和 `frames_dir` （无提供商调用），保留为 `cycle.source/` （其帧、条带和条带） 记录）并对齐。 `cycle_align.cut_again` 仅在对齐本身再次切割时记录它： `report`, `fill_held` (`off`), `cells`, `made_before`。 无法再次切割的地方（在它旁边没有报告，切割前的报告记录了他们的论点，框架移动，切割再次取了另一个框架窗口），对齐停止，命名循环以及原因，并说：携带 `cycle.source/` `video-loop` 用填充物切割），或用 `video-loop --fill-held off` 再次切割并对齐。
 
-Then each loop as aligned is read for held cells and filled at the end (`--fill-held auto`, the default), as `video-loop` fills a loop: its first cell kept, a loop drawn on twos or threes and a hold longer than three cells kept, each frame made judged with the `held` fault among the others. This also catches a frame the alignment's own resampling took twice (`--between nearest`, or a frame made refused and the nearer source frame taken). The fill at the end can also ask for a frame between that the loop's own resampling already made for that loop and gave way, under `--between auto`. That frame is taken from what the resampling made, and RIFE is not run for it again. With `--between-cache`, such a frame is not asked of the directory a second time, so the report's `between_cache` counts each frame once. The strip record's and the report row's `held_fill` say what was done; `holds` lists what was kept. `--fill-held off` delivers the aligned loops as they come out of the alignment. A set whose loops show no held cell is aligned as before, pinned by a picture digest measured on the engine before this change (commit 4f5ccd5).
+然后，对齐的每个循环都被读取，并在末端填充（默认为`--fill-held auto`），因为`video-loop`填充了一个循环：它的第一个单元格，一个三两或三的循环和一个长于三个单元的保持，每个单元 框架由 `held` 故障等组成。 这也捕获了对齐自己的重采样需要两次（`--between nearest`，或被拒绝的帧和较近的源帧）。 最后的填充还可以要求在 `--between auto` 下的循环本身已经为该循环进行的重采样并让路之间的帧。 该框架取自重新采样的内容，而 Rife 不再为其运行。 使用 `--between-cache` 时，这样的帧不会再询问目录，因此报表的 `between_cache` 对每帧进行一次计数。 条带记录和报告行的 `held_fill` 说明做了什么； `holds` 列出了保存的内容。 `--fill-held off` 提供对齐的回路，当它们脱离对齐时。 一个循环显示没有保持单元的集合，由在此更改之前在引擎上测量的图片摘要固定（提交 4f5ccd5）。
 
-`--out-fps F` gives every loop of the set at F, above the loops' own rate, once aligned: each cell at its own time, made between the cells beside it, never a cell shown again, every loop the same number of cells. The strip metadata says `out_fps` and `source_fps`. A rate not above the loops' own is refused. A loop already aligned at a higher rate is aligned again from its `cycle.source/` at its source rate.
+`--out-fps F` 给出集合中的每个循环的f，高于循环的自身速率，一旦对齐：每个单元在其旁边的单元之间，在其旁边的单元格之间，再也没有显示一个单元，每个单元都循环相同数量的单元格。 条带元数据表示 `out_fps` 和 `source_fps`。 不高于循环本身的速率被拒绝。 以更高速率对齐的环路再次以其源速率与其 `cycle.source/` 对齐。
 
-| Step | Frames | Record |
+| 步骤 | 帧 | 记录 |
 | --- | --- | --- |
-| The cut | As filmed. `video-set` cuts the walks and runs it aligns with `--fill-held off`; a loop cut filled before is cut again from its `cut_args` with `--fill-held off` and kept as `cycle.source/`. | `cycle_align.cut_again` (`report`, `fill_held`, `cells`, `made_before`) |
-| The alignment | Frames between made from frames as filmed, never from frames the fill made. | |
-| The fill at the end | Each loop as aligned read for held cells and filled as `video-loop` fills a loop (`--fill-held auto`); `--fill-held off` delivers the loops as aligned. | The strip record's and the report row's `held_fill`; `holds` |
-| `--out-fps F` | Every loop at F once aligned, each cell made between the cells beside it, every loop the same number of cells. | The strip metadata's `out_fps` and `source_fps` |
+| 拍摄的 | 切割。 `video-set` 切割行走和运行它与 `--fill-held off`; 之前填充的循环切割再次从其 `cut_args` 以 `--fill-held off` 并保持为 `cycle.source/`. | `cycle_align.cut_again` (`report`, `fill_held`, `cells`, `made_before`) |
+| 对齐 | 帧之间的对齐 由拍摄的帧组成，从不从帧中进行填充。 | |
+| 填充 | 对齐读取的每个环 `video-loop` 填充一个循环（`--fill-held auto`）； `--fill-held off` 以对齐方式传递环路。 | 条带记录和报表行的 `held_fill`； `holds` |
+| `--out-fps F` | 每一个循环在f 处一次对齐，每个单元之间的单元格之间形成，每一个单元循环相同数目的单元格。 | 条带元数据的 `out_fps` 和 `source_fps` |
 
-`video-set`: the walks and runs a set aligns (filmed in two or more directions, `--align-cycles auto`) are cut with `--fill-held off`; the alignment fills them at the end. A standalone `video-loop` and every other item still fill as before. An item cut to be aligned that no alignment took (for example the alignment was skipped) is cut again with the fill on (`loop.cut_again`), so what the set delivers is filled; its `loop.cut_again.why` is `not aligned`. `video-set --out-fps` with alignment was refused before. Now the aligned walks and runs are given it once aligned (`video-cycle-align --out-fps`), the rest by `video-loop --out-fps`. Each item's `loop.poses` and `loop.held_fill` are those of the loop as delivered (after the alignment where it ran).
+`video-set` 运行一组对齐（在两个或多个方向上拍摄，`--align-cycles auto`）用 `--fill-held off` 切割； 对齐在最后填满了它们。 一个独立的 `video-loop` 和所有其他项目仍然像以前一样填充。 将要对齐的项目切割后没有对齐（例如跳过对齐），填充为 (`loop.cut_again`)，因此该套件提供的内容被填充； 其`loop.cut_again.why`是`not aligned`。 `video-set --out-fps` 与对齐之前被拒绝。 现在，对齐的行走和运行一次对齐（`video-cycle-align --out-fps`），其余的由 `video-loop --out-fps` 给出。 每个项目的 `loop.poses` 和 `loop.held_fill` 是交付的循环中的那些（在它运行的对齐之后）。
 
-### An effect's lifetime: named, not filled
+<a name="an-effects-lifetime-named-not-filled"></a>
+### 一个效应的生命周期： 命名，不填充
 
-A `lifetime` cut (an effect's lifetime) is read for held cells, and each run is named in a `warning:` line: `cells A-B of the effect's lifetime show one picture, played as filmed, an effect's lifetime is not filled`. No frame is made.
+一个 `lifetime` 切割（一个效应的生命周期）被读取为被保留的单元格，每次运行都以 `warning:` 线路：`cells A-B of the effect's lifetime show one picture, played as filmed, an effect's lifetime is not filled`。 没有制作框架。
 
-Why: measured on four synthetic effects (a slash, sparks, a burst, a flame; glowing on black, keyed by brightness alpha, 24 fps), three stalls each, filled with rife-v4.25. 12 frames were made and the judge refused none, all on the first try. Two were broken (the sparks smeared into one grey mass, the flame double-exposed) and a third left a flash that should have faded as a grey disc. The ghost screen read none of the four (drawn part-covered), so the judge cannot tell a bad frame of an effect. Filling would deliver those frames, so the lifetime stays a warning.
+原因：根据四种合成效果（斜线、火花、爆发、火焰；黑色发光，以亮度 alpha 键，24 fps 键）为单位测量，每个摊位充满 rife-v4.25。 制作了 12 帧，法官没有拒绝，全部在第一次尝试。 两个被打破（火花被涂成一个灰色的团块，火焰双重曝光），第三个留下一个应该褪色为灰色圆盘的闪光。 幽灵屏幕上没有显示四个（绘制部分覆盖），因此法官无法分辨出糟糕的效果。 填充将提供这些框架，因此生命周期保持警告。
 
-### A rate above the clip's: `--out-fps F`
+<a name="a-rate-above-the-clips---out-fps-f"></a>
+### 比剪辑高出的速率：`--out-fps F`
 
-`video-loop --out-fps F` (and `video-set --out-fps F`) gives the cut at F, above the clip's `--fps`: every cell at a
-time of its own, made by RIFE between the frames beside it, judged as the fill's frames are, never showing a frame
-again. A loop has round(L x F / fps) cells over its cycle's seconds, at times k x L / cells; a cut played once runs
-from its first frame to its last, round((L - 1) x F / fps) + 1 cells, each 1/F. A cell on a frame's time is that
-frame; one between two frames showing one picture (a hold kept) is that picture; one no frame made is taken for (a
-fault, or `held`: the frame shows the picture of a frame beside it, or of the cell before it, again) is the nearer
-frame, listed in `out_fps.shown_again` and named in a `warning:` line. The record's `out_fps.source_frames` gives the
-frame each cell is (null where it was made), which the strip record's `cell_record` reads for its `source_frame`
-(`docs/video-pipeline.md` section 6). `cycle/` holds every cell; the strip holds them
-up to its cell and width caps, subsampled past them as any strip is (`subsampled`). The strip metadata says `out_fps`
-and `source_fps`, and `source_cut.times` in place of `samples`. With no RIFE the cut is delivered at its own rate with
-a `warning:` line and `out_fps.applied` false. `video-cycle-align` and `video-stop` refuse such a loop (each makes its
-own frames between from the cut at the clip's rate), and restoration reads it as `source-processing-unsupported`.
+`video-loop --out-fps F`（和 `video-set --out-fps F`）给出了在 f 处的切割 Clip的`--fps`：每个单元格在一个
+时间，由它旁边的帧之间的帧之间的框架制作，判断为填充的帧，从不显示帧
+再次。 一个循环在其周期的秒内有 round(l x f / fps) 单元，有时为 k x l / 单元格； 从第一帧到最后一帧的剪辑播放了一次
+，round((l - 1) x f / fps) + 1 个单元格，每个 1/F。 帧时间上的单元是
+帧； 显示一张图片（保持保持）的两帧之间的一个是该图片； 一帧没有制作（
+故障，或`held`：帧显示其旁边的帧的图片，或者它之前的单元格的图片，再次）是更近的
+帧，在 `out_fps.shown_again` 中列出，并在 `warning:` 行中命名。 记录的 `out_fps.source_frames` 为
+帧提供了每个单元格（NULL 创建的位置），条带记录的 `cell_record` 读取其 `source_frame`
+（`docs/video-pipeline.md` 第 6 节）。 `cycle/` 保存每个单元； 条带将它们保持在
+直至其单元和宽度上限，像任何条带一样经过它们（`subsampled`）。 条带元数据表示 `out_fps`
+和 `source_fps`，`source_cut.times` 代替 `samples`。 在没有 rife 的情况下，通过
+A `warning:` 线和 `out_fps.applied` 线路以自己的速率交付。 `video-cycle-align` 和`video-stop` 拒绝这样的一个循环（每个都使它的
+以剪辑的速率从剪切中的剪切速率自带），并将其读作`source-processing-unsupported`。
 
-Where sprite-gen gives frames at a higher rate than it was given them:
+其中 sprite-gen 以高于给定的速率提供帧的速率：
 
-| Path | Before | Now |
+| 路径 | 在 | 之前 现在 |
 |---|---|---|
-| `video-loop --gif-fps`, `--n-out` | The GIF and WebP never hold more frames than the cut (a higher request is capped at the cut's frames, never repeated) | The same; `--out-fps` makes the cells themselves at the higher rate |
-| `video-cycle-align --length` | RIFE's frames between; a frame shown again only with `--between nearest`, or where a frame made is refused and the nearer source frame is taken (named) | Aligned as filmed, then each loop as aligned is read for held cells and filled at the end (`--fill-held auto`): a frame the resampling took twice is made again between the cells beside it; `--fill-held off` delivers the loops as they come out of the alignment |
-| `video-loop --out-fps` (new) | None | RIFE's frames between, never a frame shown again |
-| `scene-render` at a scene rate above an asset's | A cell of the asset shown over several scene frames | A layer whose asset is a cut of a filmed clip (a `video-loop` or `video-stop` strip, its sidecar names `source_cut`) is given at the scene's times by default (`--fill-held auto`): each frame the cell its time falls on, or RIFE's frame between the two cells either side at its own time, judged as `video-loop` judges a frame made for a held cell; held on purpose stays held; a layer that shows no cell again keeps its cells as its timing picks them (at the strip's exact rate) and makes no frame, and strips at 25, 20, 30, 12 and 48 fps render byte for byte as before; a layer that is not a cut of a filmed clip (a still, an atlas row, a pixel drawing) holds its cells as drawn; `--fill-held off` gives every layer's cells as its timing picks them |
-| `video-stop --fps` | The rate of the frames given, not an output rate | Unchanged; a stalled stop's held cells are made again by default (`video-stop --fill-held auto`) |
-| `video-cycle-align --out-fps F` | None (new) | Every loop of the set at F, above the loops' own rate, once aligned: each cell at its own time, made between the cells beside it, never a cell shown again, every loop the same number of cells; `out_fps` and `source_fps` in the strip metadata; a rate not above the loops' own is refused; a loop already aligned at a higher rate is aligned again from its `cycle.source/` at its source rate |
-| `video-set --out-fps` with an aligned set | Refused | The aligned walks and runs are given it once aligned (`video-cycle-align --out-fps`), the rest by `video-loop --out-fps` |
-| `video-chain` (new) | None | RIFE's frames between, never a frame shown again on no list, under [video-pipeline.md section 9](video-pipeline.md#9-pieces-of-clips-played-as-one-move-video-chain) |
+| `video-loop --gif-fps`, `--n-out` | GIF 和 webp 永不容纳更多 帧比剪切（更高的请求在切割的帧上封顶，从不重复） | 相同； `--out-fps` 以更高的速率使细胞自身 |
+| `video-cycle-align --length` | RIFE 的帧之间； 仅使用 `--between nearest` 再次显示的帧，或在其中创建帧被拒绝并采用较近的源帧（命名） | 对齐，然后对齐的每个环路被读取为保持的单元格并在末端填充 (`--fill-held auto`)：在其旁边的单元之间再次进行两次重采样的帧； `--fill-held off` 在排出对齐时提供循环 |
+| `video-loop --out-fps` (新) | 无 | 的帧之间，从不显示一个帧 |
+| `scene-render` 在资产的 | 上显示在多个场景帧上显示的资产的一个小区 | 默认情况下，Asset 是拍摄剪辑（`video-loop` 或 `video-stop` 条带，其边车名称 `source_cut`）的图层，默认情况下在场景中给出 (`--fill-held auto`)：每帧单元的时间落在，或者两个单元之间的两个单元之间的帧，判断为 `video-loop` 判断一个为被保留单元制作的帧； 故意停留； 一个不显示单元格的层在其时间选择时保留其单元格（以条带的精确速率）并且不进行帧，并以 25、20、30、12 和 48 fps 渲染字节对字节的字节进行条带化； 不是被拍摄剪辑（静止画面、图集行、像素绘图）的图层，将其单元格保存为绘制的； `--fill-held off` 为每个层的时序选择 |
+| `video-stop --fps` | 给出的帧速率，不是输出速率 | 不变； 默认情况下，会重新创建一个停滞的停止单元 (`video-stop --fill-held auto`) |
+| `video-cycle-align --out-fps F` | 无（新） | 集合处的每个环路，高于环路自身的速率，一次 对齐：每个单元在它自己的时间，在它旁边的单元之间，再也没有显示一个单元格，每个单元的单元数都相同； 条带元数据中的 `out_fps` 和 `source_fps`； 不高于循环本身的速率被拒绝； 一个已经以更高速率对齐的环路与其源速率 `cycle.source/` 以其源速率再次对齐 |
+| `video-set --out-fps` 对齐集 | 拒绝 | 对齐的行走和运行一次对齐（`video-cycle-align --out-fps`），其余的由 `video-loop --out-fps` |
+| `video-chain`（新增） | 无 | 根据 [视频处理流程第 9 节](video-pipeline.md#9-pieces-of-clips-played-as-one-move-video-chain) 使用 RIFE 生成中间帧，未列入清单的帧不重复展示 |
 
-### What it takes from sprite-gen
+<a name="what-it-takes-from-sprite-gen"></a>
+### 从 sprite-gen 中获取的东西
 
-| Part | Taken from | Why a part is its own |
+| 零件 | 从 | 中获取 |
 |---|---|---|
-| The thumbnail the steps are read on | `loop._small_features`, the analysis thumbnail the cut is chosen by | |
-| What a drawing held on threes is | `held.HOLDS` | |
-| Whether the cut is drawn on twos or threes | `held.measure_cycle` (`cycle_drawings`), `held.measure` (`drawings`) | |
-| The judgement of a frame made | `align.measure_made`, `interpolation_quality.faults`, `looks` | |
-| A frame made again at another fraction | `align.RETIME_T`, `align.RETIME_WINDOW_MAX` | |
-| RIFE located only once a frame is made; no RIFE as a warning | The pattern of `_repair_jumps` and `_bridge_seam` | |
-| The ghost screen's reading | `interpolation_quality.ghost_screen` | |
-| Solid pixels | `legs.LOW_ALPHA` | |
-| The window a tenth of the body high | `rife.GHOST_BAND` | |
-| The same picture (`same_steps`) | New | A distance over the mass (`nonloop.STABLE_MAX`, `held.measure`'s steps) reads a one-pixel move of a small part as held; `held.measure` reads a rhythm of redrawn drawings, not a frame shown again. |
-| Whether a frame made shows a picture of its own (`same_picture`, the fault `held`) | `same_steps`, the reading above, on each pair | |
-| A part standing still (`still_kept`) | New | `rife.hole` reads a hole through a limb, `inspect-motion` a foot's place in spans a person marks; neither reads whether an in-between keeps what both its frames hold still. |
-| The times of a higher rate (`times`, `upsample`) | New | `align.resample` resamples a loop as a ring to a length; a cut played once runs from its first frame to its last. |
-| The wrap reading (`held_fill.wrap_same`) | New | The step reading reads neighbours within the cut, so it cannot see a cut one cell too long. The wrap step pairs the last cell with the first, and only a reading of that pair, on the cut's frames as filmed, sees the last cell showing the first cell's picture. |
-| Cutting again (`cut_args`, `loop.cut_again`) | The cut's own arguments, recorded in the loop report | The same frames cut again with those arguments and the changes given (for example `fill_held="off"`), with no provider call, give the alignment its cut as filmed and `video-set` its unaligned item filled. It refuses a report from before `cut_args` was recorded, and frames that moved. |
-| The holds list (`held_fill.intended`, `held_fill.strip_holds`) | New | The runs kept as the motion means it (`keep` on each, the kinds in `held_fill.KEEPS`) are one list in the strip's cells, `{from, to, kind, reason}`, the same list form a renderer's hold list uses, so `inspect-holds` and `scene-render` read a hold meant straight from the strip. |
-| The alignment's end fill | `held_fill.fill`, the fill itself | Not its own: a loop as aligned is filled as `video-loop` fills a loop, with the same keeps and the same judge (the `held` fault among the others), so the alignment's `held_fill` and `holds` read as a loop's do. |
+| 缩略图 在 | `loop._small_features` 上读取步骤 | |
+| 什么是| `held.HOLDS` | |
+| 剪裁是三分还是三 | `held.measure_cycle` (`cycle_drawings`), `held.measure` (`drawings`) | |
+| 一帧的判断 | `align.measure_made`, `interpolation_quality.faults`, `looks` | |
+| A 帧在另一个分数处再次制作 | `align.RETIME_T`, `align.RETIME_WINDOW_MAX` | |
+| 仅在一帧制作后定位； 无异常 | `_repair_jumps` 和 `_bridge_seam` | |
+| 重影检查结果 | `interpolation_quality.ghost_screen` | |
+| 固体像素 | `legs.LOW_ALPHA` | |
+| 车身的第十分之一高 | `rife.GHOST_BAND` | |
+| 相同的图片 (`same_steps`) | 新 | 一个距离的距离 (`nonloop.STABLE_MAX`, `held.measure` 的步骤）读取一小部分的一像素移动； `held.measure` 读取重绘图纸的节奏，而不是再次显示的框架。 |
+| 一帧是否显示自己的图片（`same_picture`，故障`held`） | `same_steps`，上面的读数，对每对 | |
+| 静止的零件 (`still_kept`) | 新 | `rife.hole` 读取孔 通过肢体，`inspect-motion` 一英尺的位置跨越一个人标记； 两者都不读中间的一个中间的帧是否保持不动。 |
+| 高速率（`times`，`upsample`） | | `align.resample` 将环路重新采样为环到长度； 从第一帧到最后一帧播放的剪辑一次。 |
+| 包裹读数 (`held_fill.wrap_same`) | 新 | 步进读数 邻居在切割中，因此它看不到切割的一个单元太长。 包裹步骤将最后一个单元格与第一个单元格配对，并且仅在拍摄时的切割帧上读取该对，看到最后一个单元格显示第一个单元格的图片。 |
+| 再次切割 (`cut_args`, `loop.cut_again`) | 切割的自身参数，记录在循环报告中 | 相同的帧与这些参数和给定的更改（例如 `fill_held="off"`）再次切割，没有提供者调用，将对齐方式进行切割，并在 `video-set` 的未对齐项目中填充。 它拒绝记录 `cut_args` 之前的报告，以及移动的帧。 |
+| 保持列表 (`held_fill.intended`, `held_fill.strip_holds`) | | 运行时保持的运行意味着它（`keep`，`held_fill.KEEPS`中的种类）是条带单元中的列表中的一列，`{from, to, kind, reason}`，相同的列表形式 渲染器的保持列表使用，因此 `inspect-holds` 和 `scene-render` 直接从条带中读取 hold。 |
+| 对齐的末端 填充 | `held_fill.fill`，填充本身 | 不 它自己的：对齐的循环被填充，因为`video-loop`填充了一个循环，具有相同的保持和相同的判断（其中包括`held`故障），因此对齐的`held_fill`和 `holds` 读取为循环的 do。 |
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [video-pipeline.md](video-pipeline.md) — the pipeline these repairs run inside
-- [loop-review.md](loop-review.md) — the decisions a loop records for review
-- [docs/README.md](README.md) — documentation index
+- [video-pipeline.md](video-pipeline.md) — 这些维修在内部运行的管道
+- [loop-review.md](loop-review.md) — 回顾的决策循环记录
+- [docs/README.md](README.md) — 文档索引

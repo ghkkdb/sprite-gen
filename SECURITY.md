@@ -1,78 +1,41 @@
-# Security
+# 安全与依赖检查
 
-This repository uses `safedeps` as the local security gate for agent-driven
-dependency changes and commit-time secret scanning.
+本仓库使用 `safedeps` 验证依赖变更，并在提交前检查暂存区中的密钥。
 
-## Dependency Changes
+## 依赖变更
 
-Before adding a dependency with npm, pip, cargo, Go, RubyGems, Maven, or NuGet,
-run the advisory gate first:
+为 npm、pip、Cargo、Go、RubyGems、Maven 或 NuGet 添加依赖前，先运行：
 
 ```bash
 safedeps check <ecosystem> <pkg>@<version-or-range> --json
 ```
 
-Install only after the result is `clean` or `already_approved`, and use the
-reported `install_hint` or `suggested_spec` exactly. Do not install when the
-provider is unavailable, when a CISA KEV match is reported, or when no patched
-version is available.
+检查结果为 `clean` 或 `already_approved` 后，按返回的 `install_hint` 或 `suggested_spec` 安装。查询服务不可用、命中 CISA KEV 或没有修复版本时，暂停安装。
 
-## Secret Scanning
+## 密钥扫描
 
-The repository-owned secret policy is `.gitleaks.toml`. The repo-local
-pre-commit hook is installed through `core.hooksPath=.githooks` and runs:
+仓库的密钥检测策略位于 [.gitleaks.toml](.gitleaks.toml)。通过 `core.hooksPath=.githooks` 安装本地钩子后，提交时运行：
 
 ```bash
 safedeps scan secrets --staged --root .
 ```
 
-Do not commit real `.env` files or secret-bearing local configuration. Keep
-example files limited to placeholders.
+真实 `.env` 和含凭据的本地配置应保持忽略。[环境变量示例](.env.example) 只提供空值占位符。
 
-## Current Dependency Surface
+## 运行依赖
 
-The runtime surface is two PyPI packages, both declared directly in
-`pyproject.toml`: **Pillow** (image I/O and the PIL-vector paths) and **NumPy**
-(the vectorized chroma extraction path). Neither may be relied on transitively —
-a package that arrives only because some other dependency pulls it in can leave
-on the next clean environment, and this package's own code must not be at the
-mercy of another package's dependency list.
+[包清单](pyproject.toml) 直接声明 Pillow 和 NumPy。Pillow 负责读写图像和图像运算，NumPy 负责向量化色键提取。发布时应检查每个支持的 Python 环境实际解析出的依赖版本。已安装的虚拟环境需要单独更新依赖。
 
-Pillow requires `>=13.0.0,<14`, which excludes versions affected by the
-security issues fixed in the [Pillow 13.0.0 release](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html).
-NumPy requires `>=2.2.6,<3` to retain CPython 3.10 compatibility. A version floor
-does not guarantee future advisory coverage: audit the exact versions resolved
-for each supported interpreter when releasing, and audit existing environments
-separately. Changing package metadata does not upgrade an already installed venv.
+缺少 NumPy 时，`sprite_gen/_deps.py` 会在导入包时指出当前解释器以及安装命令。色键提取依赖同一套 NumPy 数值实现，以便复现逐字节一致的产物。
 
-A pure-Python fallback for a missing NumPy is not permitted. The extraction path
-carries a byte-identity contract, and a second code path for the same contract
-is two answers to one question, so an interpreter without NumPy must fail
-loudly rather than silently take a slower route. `sprite_gen/_deps.py` is the
-single module that imports NumPy and is imported by `sprite_gen/__init__.py`, so
-that failure happens at package import and names both the interpreter that was
-used and the install command for the skill venv;
-`tests/test_numpy_dependency_gate.py` holds it there.
+仓库当前没有 npm 锁文件。如果后续使用 npm 依赖，提交对应锁文件，让提交钩子能复现 `safedeps audit npm`。
 
-This repository currently has no npm lockfile, so `safedeps audit npm` cannot
-produce a reproducible npm verdict yet. If a package manager is added later,
-commit the lockfile and let the pre-commit hook audit it.
+## 发布门禁
 
-## Release Gates
-
-Run the local release gate before a release:
+常规推送和拉取请求通过 [CI](.github/workflows/ci.yml) 运行严格仓检和选定回归。正式发布仍沿用 [发版规范](docs/release.md)。发布前运行：
 
 ```bash
 safedeps gates run --root . --strict
 ```
 
-No CI runs on push or pull request, and this repository holds no workflow. The
-test gates and the release build run through `scripts/linux_lane.sh` in
-GitHub-hosted runner jobs the maintainer starts by hand for one commit at a time
-([aldegad/sprite-gen-lane](https://github.com/aldegad/sprite-gen-lane): no
-secrets, no token scope). RIFE's tests (its binary on Vulkan, its torch backend
-on CUDA) run in the GPU lane, `scripts/cuda_lane.py`, which the maintainer
-starts by hand on their own NVIDIA host where a release's change reaches RIFE;
-no repository registers a self-hosted runner, so no pull request or fork can
-start it. It installs only hash-pinned packages that `safedeps check` passed at
-that very version (see [docs/release.md](docs/release.md)).
+完整 Linux 回归和制品构建由维护者针对目标提交运行 `scripts/linux_lane.sh`。涉及 RIFE 的发布按规则在 NVIDIA 主机上运行 `scripts/cuda_lane.py`，覆盖 Vulkan 二进制和 CUDA 后端。GPU 流程安装通过 `safedeps check` 检查并按哈希固定的依赖。

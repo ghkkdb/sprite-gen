@@ -1,62 +1,66 @@
-# `sprite-gen video` — image to video with your own Grok or Higgsfield login (engine SSoT)
+<a name="sprite-gen-video--image-to-video-with-your-own-grok-or-higgsfield-login-engine-ssot"></a>
+# `sprite-gen video` — 图像到您自己的 grok 或 higgsfield 登录 (Engine SSOT)
 
-> Owns: `sprite-gen video` / `video-extend` / `video-edit` / `video-resume`: stills and clips to mp4 through Grok Imagine, or Higgsfield with `--provider higgsfield`, with the user's own credential · Index: [docs/README.md](README.md)
+> 拥有：`sprite-gen video`/`video-extend`/`video-edit`/`video-resume`：通过 Grok Imagine 或 Higgsfield 的静止图像和剪辑到 MP4 `--provider higgsfield`，带用户自己的凭证·索引：[docs/README.md](README.md)
 
-`sprite-gen video` animates one still into a short mp4 through **Grok Imagine**
-(xAI `POST /v1/videos/generations`). It is the video counterpart of
-[`sprite-gen gen`](gen.md): one call = one still (+ prompt) → one **verified** mp4
-on disk plus a machine-readable report.
+`sprite-gen video`通过**GROK Imagine**
+（Xai `POST /v1/videos/generations`）。 它是视频对应的
+[`sprite-gen gen`](gen.md)：一呼一声=一静（+提示）→一 ** 验证** MP4
+在磁盘上加上机器可读的报告。
 
-The same engine also pins a **last frame**, guides a clip with **reference
-images**, **extends** an existing clip (`video-extend`), **edits** one with a
-prompt (`video-edit`) and **asks again** for a generation a run left unfinished,
-by its `request_id` (`video-resume`).
+同一引擎还引出 **Last Frame**，用 **Reference 引导剪辑
+图像**, **EXTENDS** 现有剪辑 (`video-extend`), **Edits** 一带一
+提示 (`video-edit`) 和 **asks 再次** 对于未完成的运行的一代，
+通过其 `request_id` (`video-resume`)。
 
-`--provider higgsfield` makes `video` and `video-resume` clips on Higgsfield instead
-([Higgsfield](#higgsfield)); everything else on this page is Grok's. `--provider antigravity`
-is refused: Antigravity makes pictures only ([gen](gen.md#antigravity--the-agy-cli-login)).
+`--provider higgsfield` 在希格斯菲尔德制作 `video` 和 `video-resume` 剪辑
+([HIGGSFIELD](#higgsfield))； 此页面上的其他所有内容都是 Grok 的。 `--provider antigravity`
+被拒绝：反重力仅制作图片（[GEN](gen.md#antigravity--the-agy-cli-login)）。
 
-No credential is shipped with this repository. You bring your own, in one of two
-forms, and every run reports which one it used.
+此存储库不提供凭据。 您将自己的两种
+表格之一以及它使用的每次运行报告。
 
-## Modes — which flags call what
+<a name="modes--which-flags-call-what"></a>
+## 模式 — 其中标志称为
 
-| Verb / flags | Endpoint · model | Body fields | Options allowed | Local pre-checks (before any call) | `mode` |
+| 动词/标志 | 端点 · 模型 | 体字段 | 选项允许 | 本地预检查（在任何呼叫之前） | `mode` |
 |---|---|---|---|---|---|
-| `video --image A` | `POST /v1/videos/generations` · `grok-imagine-video-1.5` (`--model` free) | `image{url}` | duration 1–15, resolution, aspect, audio | still exists | `image-to-video` |
-| `video --image A --last-frame B` | same · 1.5 only | `image{url}`, `last_frame{url}` | same | both stills exist; classic `grok-imagine-video` rejected | `first-last` |
-| `video --last-frame B` | same · 1.5 only | `last_frame{url}` | same | classic rejected | `last-frame` |
-| `video --reference X [--reference Y …]` (+ optional `--image`) | same · 1.5 (classic accepts references alone but not `--image` + references) | `reference_images:[{url}…]` (+ `image{url}`) | duration, aspect, audio; resolution **480p/720p only** | 1–7 references; prompt tags `<IMAGE_n>` with `0 ≤ n < count` (0-based); `--resolution 1080p` rejected; classic + `--image` + references rejected | `reference` |
-| `video-extend --video in.mp4 --duration N` | `POST /v1/videos/extensions` · **`grok-imagine-video` forced** | `video{url}`, `duration` | duration 2–10 (extension length only; default 6). No resolution / aspect / model flags: output inherits the input's, capped at 720p | `.mp4` with an `ftyp` box; ffprobe duration 2–15 s | `extend` |
-| `video-edit --video in.mp4` | `POST /v1/videos/edits` · **`grok-imagine-video` forced** | `video{url}` | none of duration / resolution / aspect / model: output inherits the input's, capped at 720p | `.mp4` with an `ftyp` box; ffprobe duration ≤ 8.7 s | `edit` |
-| `video-resume --request-id <id>` | **no POST** — `GET /v1/videos/{id}` only; the model is whatever the request was made with | — | none: the request is the one an earlier run submitted | the id is letters, digits, `.`, `_`, `-` | `resume` |
+| `video --image A` | `POST /v1/videos/generations` · `grok-imagine-video-1.5` (`--model` 免费） | `image{url}` | 持续时间 1-15，分辨率，方面，音频 | 仍然存在 | `image-to-video` |
+| `video --image A --last-frame B` | · 1.5 仅| `image{url}`，`last_frame{url}` | 相同| 两个静止点存在； 经典`grok-imagine-video`拒绝| `first-last` |
+| `video --last-frame B` | 相同 · 1.5 仅限 | `last_frame{url}` | | Classic 拒绝 | `last-frame` |
+| `video --reference X [--reference Y …]` （+ 可选 `--image`) | 一样 · 1.5 （Classic 单独接受引用，但不接受 `--image` + 参考） | `reference_images:[{url}…]` (+ `image{url}`) | 持续时间、方面、音频； 决议 **480p/720p 只有** | 1-7 参考文献； 提示标签 `<IMAGE_n>` 以 `0 ≤ n < count` （基于 0）； `--resolution 1080p` 拒绝； 经典+ `--image` + 引用被拒绝 | `reference` |
+| `video-extend --video in.mp4 --duration N` | `POST /v1/videos/extensions`·**`grok-imagine-video`强制** | `video{url}`，`duration` | 持续时间 2–10（仅限延长；默认为 6）。 无分辨率/方面/模型标志：输出继承输入的，上限为 720p | `.mp4`，带 `ftyp` 盒； FF探针持续时间2–15 s | `extend` |
+| `video-edit --video in.mp4` | `POST /v1/videos/edits`·**`grok-imagine-video`强制** | `video{url}` | 无持续时间/分辨率/方面/型号：输出继承输入的，上限为 720p | `.mp4` 带 `ftyp` 盒； FF探头持续时间 ≤ 8.7 S | `edit` |
+| `video-resume --request-id <id>` | **NO Post** — 仅限 `GET /v1/videos/{id}`； 该模型是使用 | 提出的任何请求 — | 无：请求是一个较早运行提交的 | ID 是字母、数字、`.`、 `_`, `-` | `resume` |
 
 Invariants:
 
-- `<IMAGE_n>` is **0-based**: `<IMAGE_0>` is the first `--reference`.
+- `<IMAGE_n>` 是**0-based**：`<IMAGE_0>`是第一个`--reference`。
 
-## Setup — pick one credential
+<a name="setup--pick-one-credential"></a>
+## 设置 — 选择一种凭证
 
-| `auth_source` | What you need | Billing | How to set it up |
+| `auth_source` | 您需要什么 | 计费 | 如何设置 |
 |---|---|---|---|
-| `grok-login` (default) | the `grok` CLI signed in once | your SuperGrok **Imagine quota** (no console spend) | install the grok CLI, run `grok login` (`--oauth` for a browser, `--device-auth` for a headless box). It writes `~/.grok/auth.json`; this tool only reads it. |
-| `XAI_API_KEY` | an xAI console API key | console credit | `export XAI_API_KEY=xai-…` |
+| `grok-login`（默认） | `grok` CLI 登录 | 您的 Supergrok **imagine Quota**（无控制台花费） | 安装 Grok CLI，运行 `grok login`（用于浏览器的 `--oauth`，用于无头盒的 `--device-auth`）。 它写`~/.grok/auth.json`； 这个工具只读它。 |
+| `XAI_API_KEY` | 安XAI控制台API密钥|主机信用 | `export XAI_API_KEY=xai-…` |
 
-Resolution order is fixed for both images and videos: **the Grok subscription
-login wins**, even when `XAI_API_KEY` is set. `GROK_HOME` relocates `~/.grok`.
-Only when no login file exists can the configured API key use console credits.
-An expired, unreadable, corrupt or API-rejected login stops the request; it never
-switches to API credit.
-`SPRITE_GEN_LOGINS=off` reads no login and runs on `XAI_API_KEY` alone.
-`SPRITE_GEN_XAI_BASE_URL` sends the requests, polls and the clip's download through
-another address ([provider addresses](gen.md#provider-addresses) and
-[subscription logins off](gen.md#subscription-logins-off) in docs/gen.md).
+分辨率顺序为图片和视频：**The Grok 订阅
+登录 WINS**，即使设置了 `XAI_API_KEY`。 `GROK_HOME` 重新定位 `~/.grok`。
+仅当配置的 API 密钥不存在登录文件时，才能使用控制台积分。
+过期、不可读、损坏或拒绝 API 的登录会停止请求； 它从不
+切换到 API 信用。
+`SPRITE_GEN_LOGINS=off` 读取无登录并仅在 `XAI_API_KEY` 上运行。
+`SPRITE_GEN_XAI_BASE_URL` 通过
+发送请求、轮询和剪辑的下载（[PROVIDER） 地址](gen.md#provider-addresses)和
+[订阅登录OFF](gen.md#subscription-logins-off) docs/gen.md）。
 
-### The login token expires — and this tool does not refresh it
+<a name="the-login-token-expires--and-this-tool-does-not-refresh-it"></a>
+### 登录令牌过期 - 此工具不刷新
 
-`sprite-gen video` reads `expires_at` **before
-uploading anything**; if it has passed, the run fails with the refresh
-prescription instead of gambling on a 403 mid-upload:
+`sprite-gen video` 读取 `expires_at` **BEFORE
+上传任何东西**； 如果它通过了，运行会失败，刷新
+处方而不是在 403 中上传中赌博：
 
 ```
 xai: the grok login token expired at 2026-09-08T10:56:34Z (now …); nothing was uploaded.
@@ -65,60 +69,61 @@ xai: the grok login token expired at 2026-09-08T10:56:34Z (now …); nothing was
 
 ## Higgsfield
 
-`--provider higgsfield` makes the clip on Higgsfield instead of Grok Imagine.
-`--provider grok` is the default, and a run that names no provider asks for what it
-always asked for: 6 s, 720p, `grok-imagine-video-1.5`. The credential is Higgsfield's
-own, in the same order as for pictures: the `higgsfield` CLI signed in with
-`higgsfield auth login` first, and only without that login the API key
-(`HF_API_KEY_ID` + `HF_API_KEY_SECRET` or `HF_CREDENTIALS`), billed per call with the
-charge line before the request leaves. See
-[Higgsfield in docs/gen.md](gen.md#higgsfield--its-cli-login-first-its-api-key-without-one),
-which also lists what this reuses of the engine and what it adds.
+`--provider higgsfield` 在希格斯菲尔德而不是 grok 上制作剪辑 想象一下。
+`--provider grok` 是默认的，没有提供商要求它的运行
+总是要求：6 s, 720p, `grok-imagine-video-1.5`。 凭证是希格斯菲尔德的
+自己的，与图片的顺序相同：`higgsfield` CLI 用
+`higgsfield auth login` 登录 API 密钥
+（`HF_API_KEY_ID` + `HF_API_KEY_SECRET` 或 `HF_CREDENTIALS`），在请求离开前用
+充电线计费。 参见
+[HIGGSFIELD 在 docs/gen.md](gen.md#higgsfield--its-cli-login-first-its-api-key-without-one),
+重用发动机及其添加的内容。
 
-| Flag | On Higgsfield |
+| 标志 | 在希格斯菲尔德 |
 |---|---|
-| `--model` | a CLI video job type on the login (`higgsfield model list --video`), a documented endpoint on the key. With none: `seedance_2_0_mini` on the login (2 credits for 4 s at 480p, 2026-12-01; it takes a start frame, an end frame and up to nine references), and on the key `bytedance/seedance-2.0/image-to-video`, or `bytedance/seedance-2.0/reference-to-video` with `--reference` |
-| `--image` | the start frame (`start_image` / `image_url`) |
-| `--last-frame` | the end frame (`end_image` / `end_image_url`; Kling's `last_image_url`); on the key, only with `--image` |
-| `--reference` | the model's reference images (`image_references` / `image_urls`) |
-| `--duration`, `--resolution`, `--aspect-ratio`, `--audio` / `--no-audio` | sent as the model's own parameters, and only when given; left out, the model's own default (Seedance Mini: 5 s, 720p, audio on) |
+| `--model` | 登录时的CLI 视频作业类型(`higgsfield model list --video`)，一个记录在键上的端点。 无：登录时：`seedance_2_0_mini`（480p、2026-12-01、4秒、结束帧和最多9个参考） `bytedance/seedance-2.0/image-to-video` 或 `bytedance/seedance-2.0/reference-to-video` 带 `--reference` |
+| `--image` | 起始帧 (`start_image`/`image_url`) |
+| `--last-frame` | 端帧（`end_image`/`end_image_url`；Kling's `last_image_url`）； 关键，只有`--image` |
+| `--reference` | 图像 (`image_references` / `image_urls`) |
+| `--duration`, `--resolution`、`--aspect-ratio`、`--audio`/`--no-audio` |作为模型的自身参数发送，且仅在给出时； 遗漏，模型自己的默认值（Seedance Mini：5 秒，720p，音频开启） |
 
-What the model takes is read from its declaration before anything is bought: a flag it
-does not declare, a value outside its declared list or range, or a frame or reference it
-does not take is refused naming the flag. A bound the declaration leaves out is
-Higgsfield's own check when the job is created, which makes nothing: Seedance Mini
-answers `duration: Input should be greater than or equal to 4` for 3 s and takes 4 to 15.
-Grok Video 1.5 Lite on Higgsfield takes a start frame only, so `--last-frame` and
-`--reference` are refused there.
+在购买任何东西之前从其声明中读取模型所需要的内容：
+不声明，其声明的列表或范围之外的值，或它不接受的框架或引用
+不接受命名标志。 声明的界限是
+higgsfield 在创建作业时自己的检查，这什么都不做：Seedance Mini
+回答 `duration: Input should be greater than or equal to 4` 3 s 和 4 到 15.
+GROK 视频 1.5 Lite on Higgsfield 仅采用起始帧，因此 `--last-frame` 和
+`--reference` 在那里被拒绝。
 
-- `video-extend` and `video-edit` stay Grok's: `--provider higgsfield` is refused naming
-  `video --provider higgsfield` for a new clip.
-- `--direction side` is refused: its facing check reads the still on Grok before the clip
-  is bought. Check the still first (`sprite-gen gen --direction side`), or let
-  `video-set` do it.
-- The clip is the job's file, downloaded, checked for an `ftyp` box and published as a
-  Grok clip is, so `video-frames`, `video-loop` and the rest read it the same way. A
-  4 s 480p Seedance Mini clip measured 864 × 496 at 24 fps, 97 frames (2026-12-01).
-- The report's `provider` is `higgsfield`, and its `request_id` is the Higgsfield job
-  id. `extra` holds `transport` and the `params` sent. The result's `host` is kept, but
-  never its URL, which names your account.
-- A job still running at the poll timeout, or made but not downloaded, is
-  [unfinished](#an-unfinished-generation) the same way: the line names
+- `video-extend` 和`video-edit` STOP GROK's: `--provider higgsfield` 被拒绝命名
+  `video --provider higgsfield` 对于新剪辑。
+- `--direction side` 被拒绝：在购买夹子
+  之前，它的正对检查读取了 grok 上的静止值。 先检查静止（`sprite-gen gen --direction side`），或者让
+  `video-set` 来做。
+- 剪辑是作业的文件，下载，检查 `ftyp` 框并发布为
+  GROK 剪辑是，所以 `video-frames`, `video-loop` 和其他人以同样的方式读取它。
+  4 S 480P Seedance Mini Clip 在 24 FPS、97 帧 (2026-12-01) 时测量了 864 × 496。
+- 报表的 `provider` 是 `higgsfield`，其 `request_id` 是 Higgsfield 作业
+  ID。 `extra` 持有 `transport` 和发送的 `params`。 结果的 `host` 保留，但
+  从来没有它的 URL，它为您的帐户命名。
+- 在轮询超时或未下载的情况下仍在运行的作业是
+  [未了](#an-unfinished-generation) 同样的方式：行名
   `sprite-gen video-resume --provider higgsfield --request-id <job id> --out ...`.
-  `video-resume --provider higgsfield` asks for that job again
-  (`higgsfield generate get` / `GET /requests/<id>/status`) and buys nothing.
-- `nsfw` (Higgsfield's moderation block), `failed` and `canceled` end the run naming
-  the job, and nothing is written.
+  `video-resume --provider higgsfield` 再次要求
+  (`higgsfield generate get` / `GET /requests/<id>/status`) 并且什么都不买。
+- `nsfw`（Higgsfield 的适度块）、`failed` 和 `canceled` 结束运行命名
+  作业，没有写任何内容。
 
-`video-set --video-provider higgsfield [--video-model ID]` makes every clip of the set
-this way. The side view's facing is still checked on Grok, and the mid-step redraw
-still uses `--still-provider`. The set's clips default to 3 s (an attack 2 s), which
-Seedance Mini refuses before anything is bought, so give `--duration 4` or a model
-that takes shorter clips.
+`video-set --video-provider higgsfield [--video-model ID]` 以这种方式制作设置的
+的每个剪辑。 Grok 上仍然检查侧视图的正面，并且中步重绘
+仍然使用 `--still-provider`。 集合的剪辑默认为 3 秒（攻击 2 秒），
+Seedance Mini 在购买任何东西之前拒绝，因此给 `--duration 4` 或
+模型 剪辑。
 
 ## CLI
 
-### `sprite-gen video` — generations (image-to-video, first/last frame, references)
+<a name="sprite-gen-video--generations-image-to-video-firstlast-frame-references"></a>
+### `sprite-gen video` — 世代（图片到视频、first/last 帧、参考资料）
 
 ```bash
 sprite-gen video \
@@ -136,14 +141,15 @@ sprite-gen video \
   [--report clip.report.json]
 ```
 
-At least one of `--image`, `--last-frame`, `--reference` is required. The mode is
-derived from the flags (see the table above) and written to the report as `mode`.
+至少一种 需要`--image`、`--last-frame`、`--reference`。 该模式是从标志中派生的
+（见上表），并写入报告中为 `mode`。
 
-Reference-to-video tends to lock the opening composition to a referenced scene
-image, so put
-character references first and scene references last, or leave the scene out.
+对视频的引用倾向于将打开的构图锁定到引用的场景
+图像，因此将
+字符引用放在最后，或者将场景引用放在最后，否则将场景排除在外。
 
-### `sprite-gen video-extend` — continue a clip
+<a name="sprite-gen-video-extend--continue-a-clip"></a>
+### `sprite-gen video-extend` — 继续剪辑
 
 ```bash
 sprite-gen video-extend \
@@ -154,9 +160,10 @@ sprite-gen video-extend \
   [--report longer.report.json]
 ```
 
-The API returns **input + extension as one clip**.
+API 将 **input + 扩展作为 clip** 返回。
 
-### `sprite-gen video-edit` — change a clip with a prompt
+<a name="sprite-gen-video-edit--change-a-clip-with-a-prompt"></a>
+### `sprite-gen video-edit` — 用提示更改一个
 
 ```bash
 sprite-gen video-edit \
@@ -166,7 +173,8 @@ sprite-gen video-edit \
   [--report edited.report.json]
 ```
 
-### `sprite-gen video-resume` — ask again for an unfinished generation
+<a name="sprite-gen-video-resume--ask-again-for-an-unfinished-generation"></a>
+### `sprite-gen video-resume` — 再次请求未完成的
 
 ```bash
 sprite-gen video-resume \
@@ -176,50 +184,52 @@ sprite-gen video-resume \
   [--report clip.report.json]
 ```
 
-Run it on the credential that submitted
-the request — the unfinished report's `auth_source`; refresh an expired login first.
+在凭证上运行它 提交了
+的请求——未完成的报告的 `auth_source`； 首先刷新过期的登录名。
 
-- Cut short again — the timeout, a rejected credential, or a download that failed —
-  it is unfinished on the same id, `verb: "video-resume"` (below), and can be resumed
-  again. Each resume polls afresh, so a clip whose download failed is fetched from the
-  URL the new poll names.
+- 再次缩短 — 超时、被拒绝的凭据或失败的下载 —
+  在同一 ID 上未完成，`verb: "video-resume"`（下），可以恢复
+  再次。 每个恢复重新轮询，因此从中获取下载失败的剪辑
+  url 新的投票名称。
 
-### A picture shown again
+<a name="a-picture-shown-again"></a>
+### 再次显示的图片
 
-A provider sometimes repeats a frame: two frames in a row show one picture, and the
-motion stalls there. `video`, `video-extend`, `video-edit` and `video-resume` read the
-clip they publish for that, frame by frame with ffmpeg, as video-loop reads its cells
-(docs/loop-repair.md section 7): a flat canvas filmed round the subject (the commonest
-colour of a 4 px border, if it is half the border or more) is not read, so the subject's
-pixels decide; a scene filmed whole is read on every pixel. The clip is published as
-the provider made it; nothing is filled. A repeated frame is named on stderr,
+提供者有时会重复一帧：连续两帧显示一张图片，
+运动停在那里。 `video`、`video-extend`、`video-edit`和`video-resume`
+他们为此发布的剪辑，逐帧使用ffmpeg，视频循环读取其单元格
+（docs/loop-repair.md 第 7 节）：拍摄对象周围的平面画布（最常见的
+4 px 边框的颜色，如果它是半边框或更多）不被读取，所以主体的
+像素决定； 在每个像素上读取整个拍摄的场景。 剪辑发布为
+提供者做到了； 没有什么被填满。 一个重复的帧在 stderr 上命名，
 
 ```
 video: warning: clip.mp4 shows one picture on frames 40-41 (143/144 poses/frames): the clip repeats a frame there, kept as the provider made it; video-loop makes such cells again between the poses beside them (docs/loop-repair.md section 7)
 ```
 
-and the report records the reading as `held`: `read`, `frames`, `poses`, `cells`,
-`background` (the canvas colour, or `null`), the thresholds read with (`pixel_same`,
-`changed_max`, `hold_max`) and `held_runs` (`start`, `length`). The clip's opening and
-closing pose and a run longer than a drawing on threes (`hold_max`, 3) are recorded with
-a `why` and not warned of — a still at either end, or a hold the motion means. With no
-ffmpeg, or a file ffmpeg cannot read, `held` is `{"read": false, "why": …}` and the run
-says its frames were not read; the clip is still published.
-A clip whose every frame is the canvas alone (no pixel left once the canvas colour is
-taken out) is not read either: `held` is `read` false, with `frames`, `background` and a
-`why` (for an 8-frame clip: `no frame of the 8 shows a subject: every pixel is within 0.12
-of the colour it is filmed on (...)`), and the warning line says its frames were not read
-for a picture shown again; the clip is still published.
+报告的读数为`held`：`read`、`frames`、`poses`、`cells`、
+`background`（画布颜色，或 `null`），读数的阈值（`pixel_same`，
+`changed_max`、`hold_max`）和`held_runs`（`start`、`length`）。 剪辑的开口和
+录制姿势和比绘图更长的运行时间 (`hold_max`, 3) 与
+一个 `why` ，没有警告过——任一端的静止装置，或保持运动意味着。 没有
+ffmpeg，或者文件 ffmpeg 无法读取，`held` 是 `{"read": false, "why": …}` 和运行
+说它的帧没有被读取； 该剪辑仍在发布。
+一个剪辑，每帧都是画布（画布颜色为
+后没有剩余像素）也没有被读取：`held` 是 `read` false，与 `frames`、`background` 和
+`why` （对于 8 帧剪辑： `8 帧中没有帧显示一个主题：每个像素都在 0.12
+它在 (...)`) 上拍摄的颜色，警告行显示其帧未被读取
+再次显示的图片； 该剪辑仍在发布。
 
-### An unfinished generation
+<a name="an-unfinished-generation"></a>
+### 未完成的一代
 
-xAI accepted the request and the run ended before it did — the poll timeout came with
-its polls still pending, refused or unanswered (or before any poll), xAI rejected the
-credential on a poll, or the poll said done and the clip could not be downloaded in
-time or at all, or the poll named no URL to download it from. It may
-finish and be billed — a clip that is done is made — so the run ends naming the
-request and the `video-resume` command that asks for it again, never as a refusal to
-send again:
+Xai 接受了请求，并且运行在它之前就结束了——投票超时来自
+其民意调查仍未决、拒绝或未得到答复（或在任何民意调查之前），Xai 拒绝了
+民意调查中的凭据，或投票说完成并且无法下载剪辑
+时间或根本，或投票没有命名的 URL 来下载它。 有可能
+完成并收费 - 完成了一个剪辑 - 所以运行结束命名
+请求和 `video-resume` 命令再次请求它，从不拒绝
+再次发送：
 
 ```
 video: generation <id> was accepted, but its polls were refused (last answer 429) until the poll timeout (600s, 14 polls); it may still finish and be billed — ask for request_id=<id> again with `sprite-gen video-resume --request-id <id> --out /abs/clip.mp4` instead of submitting a new request; nothing was written
@@ -235,25 +245,24 @@ video: generation <id> is done, but its poll named no video url to download; the
 video: generation <id> is done, but its download brought 34 bytes that are not an mp4 (no ftyp box); the clip is made and may be billed — ask for request_id=<id> again with `…` instead of submitting a new request; nothing was written
 ```
 
-A POST that gets no answer it can read is not unfinished: no `request_id` could be
-read, so it ends at once and is never sent again. Its line is the transport's own
-(`xai: request failed or timed out; no automatic retry (the server may have accepted
-it)`), or `xai: response was not valid JSON` for a whole answer that is not JSON.
+提交后若读取不到 `request_id`，程序会结束请求。网络错误对应 `xai: request failed or timed out; no automatic retry (the server may have accepted it)`，响应无法解析时会报告 JSON 格式错误。
 
-## Quotas and limits
+<a name="quotas-and-limits"></a>
+## 配额和限制
 
-- Imagine quota is a weekly SuperGrok allowance; when it is exhausted the API
-  refuses the POST and the run fails with that message.
-- A refused request or a failed poll names the provider's code after the status,
-  `(HTTP 400) code=invalid_argument`, read from a top-level `code` or the `error`
-  object. `invalid_argument` covers moderation and bad parameters alike, so it is
-  not called a content-policy refusal; a clip that comes back `done` with
+- 想象一下配额是每周的 Supergrok 津贴； 当它用尽API时
+  拒绝发布，并且运行失败并显示该消息。
+- 拒绝请求或失败的轮询在状态下命名提供者的代码，
+  `(HTTP 400) code=invalid_argument`，从顶级 `code` 或 `error`
+  对象。 `invalid_argument` 涵盖了适度和不良参数，因此
+  不称为内容政策拒绝； 回来的剪辑 `done` 以
   `video.respect_moderation: false` is:
   `<verb>: generation <id> refused by the provider's content policy (HTTP 200) respect_moderation=false; nothing was written`.
-- Output is whatever the model returns (typically H.264 mp4 with audio unless
-  `--no-audio`). It is read for a picture shown again (above) and published as it
-  came; downstream frame extraction is a separate step and not part of this command.
+- 输出是模型返回的任何内容（通常是带有音频的H.264 MP4，除非
+  `--no-audio`）。 它被阅读为再次显示的图片（上图）并在
+  发布时发布； 下游帧提取是一个单独的步骤，而不是此命令的一部分。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [video-pipeline.md](video-pipeline.md#a-clip-from-a-video-mcp-on-your-agent--zcre) — a clip your agent makes with a video MCP (ZCRE) instead of this command
+- [video-pipeline.md](video-pipeline.md#a-clip-from-a-video-mcp-on-your-agent--zcre) — 您的代理使用视频 MCP (ZCRE) 创建的剪辑而不是此命令

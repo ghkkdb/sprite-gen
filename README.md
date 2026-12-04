@@ -1,199 +1,206 @@
 <h1 align="center">sprite-gen</h1>
 
-<p align="center"><b>One drawing in. Game-ready sprites out — as an atlas, or as transparent motion loops.</b></p>
+<p align="center"><b>从一张角色图生成游戏用精灵图集、透明动画和帧数据。</b></p>
 
 <p align="center">
 
-**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Français](README.fr.md)
+**简体中文** · [快速开始](#快速开始) · [文档索引](docs/README.md) · [上游原项目](https://github.com/aldegad/sprite-gen)
 
 </p>
 
-<p align="center"><sub>Help cover the model API costs of developing sprite-gen with an optional <a href="https://github.com/sponsors/aldegad">GitHub sponsorship</a>. Choose your amount and a one-time or monthly contribution.</sub></p>
+## 项目来源
 
-<p align="center"><sub>Please wishlist <a href="https://store.steampowered.com/app/5045950/">Dungeon Sookuma on Steam</a>, a game in development by the creator of sprite-gen with part of the game art made using this tool.</sub></p>
+本仓库 [ghkkdb/sprite-gen](https://github.com/ghkkdb/sprite-gen) 基于 Alex Kim（`aldegad`）维护的 [aldegad/sprite-gen](https://github.com/aldegad/sprite-gen) 二次开发。改造从上游提交 [`18e8d74`](https://github.com/aldegad/sprite-gen/commit/18e8d74fb9635bfa928109838d539728e4325929) 开始，保留了原项目的 Git 历史、Python CLI、精灵图生成与导出流程、手动组帧画布和动作筛帧页。
+
+`ghkkdb` 版本增加了中文生成工作台、Windows 一键启动脚本，以及网页里的模型选择、候选重抽、动作预览和下载操作。可查看 [相对上游基线的改动](https://github.com/ghkkdb/sprite-gen/compare/18e8d74...main)，或阅读 [改造前的上游中文说明](https://github.com/aldegad/sprite-gen/blob/18e8d74fb9635bfa928109838d539728e4325929/README.zh-Hans.md)。
+
+## 快速开始
+
+### Windows 中文生成工作台
+
+安装 Python 3.11 或更高版本，然后在 PowerShell 执行：
+
+```powershell
+git clone https://github.com/ghkkdb/sprite-gen.git
+cd sprite-gen
+.\start-studio.bat
+```
+
+已有本仓库时，直接在项目目录运行 [start-studio.bat](start-studio.bat)。脚本首次启动会创建 `.venv` 并安装依赖，随后自动打开本地网页。如果浏览器未弹出，打开终端显示的地址。按 `Ctrl+C` 停止服务。
+
+在网页中新建项目，上传角色基准图或输入描述，然后设置动作、帧数、帧率和循环。调用模型时按所选提供方配置登录或密钥。选择外部生图时，从页面获取提示词与布局参考，生成后把图像传回工作台。默认输出在 `outputs/`，图集 PNG、帧数据和 GIF 可从成品区下载。 [操作手册](docs/RUNBOOK.md) · [环境变量示例](.env.example)
+
+### 上游原版保留的网页入口
+
+在当前仓库的 PowerShell 中使用已安装依赖的 `.venv`。下面两个命令分别启动独立页面：
+
+```powershell
+# 手动组帧画布，可在网页里选择素材目录
+.\.venv\Scripts\python.exe -m sprite_gen.cli compose --lang zh-CN
+
+# 动作筛帧、排序、预览与导出。将路径替换成自己的生成目录
+.\.venv\Scripts\python.exe -m sprite_gen.cli curation --run-dir '<生成目录>' --lang zh-CN
+```
+
+筛帧页的生成目录必须包含 `sprite-request.json`。这两个入口可以直接处理现有素材。 [上游原版命令与用法](https://github.com/aldegad/sprite-gen/tree/18e8d74fb9635bfa928109838d539728e4325929) · [筛帧说明](docs/curation.md)
+
+## 上游原版演示
 
 <p align="center">
-  <a href="https://youtu.be/zVu9YlbPtog"><img src="docs/assets/hero-v2-party.gif" width="960" alt="Animated sprite-gen v2 showcase: paladin, wolf and slime" /></a>
+  <a href="https://youtu.be/zVu9YlbPtog"><img src="docs/assets/hero-v2-party.gif" width="960" alt="sprite-gen v2 动画展示：圣骑士、狼与史莱姆" /></a>
 </p>
 
-<p align="center"><sub>Each character started as <b>one still image</b>. Grok Imagine brought it to life; sprite-gen extracted the transparent loops, and HyperFrames assembled this showcase.</sub></p>
+上游作者从单张静态图生成角色动画，由 sprite-gen 提取透明循环并合成演示。部分使用该工具制作的美术也出现在上游作者开发的 [Dungeon Sookuma](https://store.steampowered.com/app/5045950/) 中。
 
-<p align="center">
-  <img src="docs/assets/village-scene.gif" width="600" alt="A samurai and companions walking through a painted village with layered scenery and projected shadows" />
-</p>
+## 开始使用
 
-<p align="center"><sub>A separate village composition made from sprite-gen assets. This GIF preserves the 10-second video at 20 fps with a 256-colour palette.</sub></p>
+你也可以从命令行或通过 Codex、Claude 等智能体运行生成流程。精灵图集和单张图像的默认设置可分别保存，一次性请求只影响当次运行。 [用户工作流与默认值](docs/user-workflow.md)
 
----
+## 流水线、独立工具与场景
 
-Ask an image model for a "sprite sheet" and you know what you get: a character whose face changes every frame, a background that won't key out, poses that overlap and drift off-grid, and a PNG your game engine can't actually consume. Cute demo, useless asset.
-
-`sprite-gen` is a Codex/Claude skill and a Python CLI that closes that gap. Give it **one base image** — it drives generation row by row, locks the character's identity, strips the chroma background to real alpha, extracts each pose as a clean transparent frame, and bakes a runtime atlas **with a machine-readable `manifest.json.frame_layout`**. Or hand the same still to a video model and get back a seamless, transparent loop per motion state. For the last 10% that generation never gets right, a **curation webview** lets you compare, reject, nudge and watch the loop live before you bake.
-
-For side sprites, `video-set` uses `--facing right|left` consistently across canvas placement and clip prompts. Its direction detector is **record-only by default** (`--facing-fix none`) and can be wrong even at high confidence. Use `gen --ref image.png --facing right` to request orientation in the generation prompt; `gen` otherwise preserves orientation. Prompts request direction but cannot guarantee the result. Correction is opt-in: `--facing-fix mirror`, or `gen --facing-fix regen`; review the still before using either. See [facing options](SKILL.md#side-view-facing).
-
-<p align="center">
-  <img src="docs/assets/attack-claudecy-samurai.gif" height="160" alt="Samurai Claudecy two-handed katana cut loop">
-  <img src="docs/assets/attack-claudecy-samurai-onehand.gif" height="160" alt="Samurai Claudecy one-handed katana cut loop">
-  <img src="docs/assets/attack-slime.gif" height="160" alt="Slime attack loop">
-  <img src="docs/assets/attack-fox-hood.gif" height="160" alt="Hooded fox attack loop">
-  <img src="docs/assets/attack-paladin.gif" height="160" alt="Paladin attack loop">
-</p>
-<p align="center"><sub>v2.5.3 attack loops straight out of the video pipeline: one still each, Grok Imagine clip, frames gate, automatic loop selection. No manual cut points.</sub></p>
-
-## Start with a request
-
-Ask for **sprites** or **an image**. The agent checks access, asks only for missing provider/motion choices, runs the existing pipeline, and delivers the files. The curation view is optional. Save your choices once to reuse separate sprite and image defaults; a one-off request does not overwrite them. [User workflow and defaults](docs/user-workflow.md).
-
-## Pipelines, independent tools and scenes
-
-The two sprite pipelines are ordered generation flows. Tool groups contain independent commands; scene creation is an optional workflow that consumes finished assets. `sprite-gen --help` prints this map and groups commands by the code domain that owns them.
+两条精灵图流水线是有序的生成流程。工具组包含彼此独立的命令；场景创建是一个消费成品素材的可选工作流。`sprite-gen --help` 会打印这张地图，并按拥有各命令的代码域进行分组。
 
 ```mermaid
 flowchart LR
-    subgraph A["A · atlas rows"]
+    subgraph A["A · 图集行"]
         direction LR
         a1[prepare] --> a2["gen · gen-set"] --> a3[extract] --> a5[compose-atlas]
-        a5 -.-> a4["curation (optional)"]
+        a5 -.-> a4["curation（可选）"]
         a4 --> a5
     end
-    subgraph B["B · video → loop"]
+    subgraph B["B · 视频 → 循环"]
         direction LR
         b1[video-canvas] --> b2[video] --> b3[video-frames] --> b4[video-loop]
     end
-    subgraph C["C · utilities"]
+    subgraph C["C · 实用工具"]
         direction LR
         c1[cutout] ~~~ c2[slice-sheet] ~~~ c3[unpack-atlas]
     end
-    subgraph D["D · post-processing"]
+    subgraph D["D · 后期处理"]
         direction LR
         d1[recolor] ~~~ d2[export-*]
     end
-    subgraph E["E · asset tools (independent)"]
+    subgraph E["E · 素材工具（独立）"]
         e1[background-tile] ~~~ e2[shadow] ~~~ e3[inspect-motion]
     end
-    subgraph S["S · scene (optional)"]
-        s1["existing assets + scene.json"] --> s2[scene-render]
+    subgraph S["S · 场景（可选）"]
+        s1["现有素材 + scene.json"] --> s2[scene-render]
         s1 --> s3[scene-inspect]
     end
 ```
 
-| Pipeline / tool group / workflow | What goes in → what comes out | Docs |
+| 流水线 / 工具组 / 工作流 | 输入什么 → 输出什么 | 文档 |
 |---|---|---|
-| **A · atlas rows** | one still + a list of states → `sprite-sheet-alpha.png` + `manifest.json.frame_layout`, with **Breathe** baked on idle poses | [run-contract](docs/run-contract.md) · [breathing](docs/breathing.md) |
-| **B · video → loop** | one still → per state, a seamless transparent GIF / WebP / strip, animated by Grok Imagine and cut at its true period | [video-pipeline](docs/video-pipeline.md) · [video](docs/video.md) |
-| **C · utilities** | an imported image or grid sheet → clean transparent cuts; a finished atlas → a curator-ready run | [sheet-slicing](docs/sheet-slicing.md) · [curation](docs/curation.md) |
-| **D · post-processing** | a finished sheet → deterministic colourways, Aseprite / Phaser / Flame exports | [recolor](docs/recolor.md) · [engine-export](docs/engine-export.md) |
-| **E · asset tools** | independent PNGs or animations → repeating tiles, projected shadows, motion/contact measurements | [asset-tools](docs/asset-tools.md) |
-| **S · scene** | existing assets + placement, camera and lighting → PNG frames, MP4/GIF, inspection and placement metadata | [scene](docs/scene.md) |
+| **A · 图集行** | 一张静态图 + 一组状态列表 → `sprite-sheet-alpha.png` + `manifest.json.frame_layout`，并在待机姿势上烘焙 **Breathe** | [run-contract](docs/run-contract.md) · [breathing](docs/breathing.md) |
+| **B · 视频 → 循环** | 一张静态图 → 每个状态一份无缝透明 GIF / WebP / 条带，由 Grok Imagine 驱动动画并按其真实周期裁切 | [video-pipeline](docs/video-pipeline.md) · [video](docs/video.md) |
+| **C · 实用工具** | 一张导入图像或网格表 → 干净的透明切片；一份成品图集 → 可供策展的运行目录 | [sheet-slicing](docs/sheet-slicing.md) · [curation](docs/curation.md) |
+| **D · 后期处理** | 一份成品表 → 确定性配色方案、Aseprite / Phaser / Flame 导出 | [recolor](docs/recolor.md) · [engine-export](docs/engine-export.md) |
+| **E · 素材工具** | 独立的 PNG 或动画 → 可重复平铺图、投影阴影、运动/接地测量 | [asset-tools](docs/asset-tools.md) |
+| **S · 场景** | 现有素材 + 摆放、相机与灯光 → PNG 帧、MP4/GIF、检查与摆放元数据 | [scene](docs/scene.md) |
 
-Full index: [`docs/README.md`](docs/README.md). Architecture with domain and pipeline diagrams: [`docs/architecture.md`](docs/architecture.md).
+完整索引：[`docs/README.md`](docs/README.md)。含域与流水线示意图的架构说明：[`docs/architecture.md`](docs/architecture.md)。
 
-## What you actually get
+## 你实际得到什么
 
-- **A transparent sprite atlas** (`sprite-sheet-alpha.png`) — real alpha, no leftover chroma fringe, verified against white backgrounds ([why the extractor unmixes instead of peeling](docs/chroma-alpha.md)).
-- **A runtime manifest** (`manifest.json.frame_layout`) — absolute frame rectangles, per-state fps and loop flags. Your engine samples rectangles; it never guesses a grid.
-- **Breathe** — a still idle becomes a living loop, deterministic squash & stretch baked on your curated frames from one sidecar field, anatomy-aware and pixel-true ([details](docs/breathing.md)).
-- **Pixel-art that stays on grid** — the Backbone Lattice measures one grid for the whole subject and holds every cut to it ([details](docs/pixel-unfake.md)).
-- **Motion loops from video** — jumps get a tall canvas, attacks a wide one, the loop point is the clip's own period, and a one-shot action is cut rest → action → rest. Walk cycles count foot crossovers into a clean two-step loop with smoothed seams ([details](docs/video-pipeline.md)).
-- **Deterministic colourways** — `recolor` bakes N variant sheets from a palette map; same input, same output bytes ([details](docs/recolor.md)).
-- **QA you can watch** — per-state GIFs and contact sheets, so motion is judged as motion before anything ships. Cyclic locomotion (walk/run) stays experimental unless motion QA actually passes.
-- **Independent asset tools** — build repeating backgrounds, project shadows from a foot anchor, and inspect timing, duplicate poses and contact evidence. Ambiguous feet produce an unverified measurement ([details](docs/asset-tools.md)).
-- **Optional scene creation** — place existing PNGs, external frame sequences, loop strips or runtime atlases on named planes, with camera motion and shared shadow projection. Sprite generation can finish before this step ([details](docs/scene.md)).
+- **一张透明精灵图集**（`sprite-sheet-alpha.png`）—— 真正的 alpha，没有残留的色键边缘，并对照白色背景做过验证（[为什么提取器采用解混而非剥离](docs/chroma-alpha.md)）。
+- **一份运行时清单**（`manifest.json.frame_layout`）—— 绝对帧矩形、每状态 fps 与循环标志。你的引擎按矩形取样，绝不去猜网格。
+- **Breathe** —— 静止的待机变成有生命的循环，基于一个 sidecar 字段在你策展过的帧上烘焙确定性的挤压与拉伸，尊重解剖结构且像素精准（[详情](docs/breathing.md)）。
+- **始终贴合网格的像素画** —— Backbone Lattice 为整个主体测量出一套网格，并让每一次切割都严格遵守它（[详情](docs/pixel-unfake.md)）。
+- **来自视频的运动循环** —— 跳跃使用高画布，攻击使用宽画布，循环点取自片段自身的周期，而一次性动作按 静止 → 动作 → 静止 裁切。行走循环通过计算双脚交错裁切为完整的两步一轮，并平滑修复跳帧（[详情](docs/video-pipeline.md)）。
+- **确定性配色方案** —— `recolor` 依据调色板映射烘焙出 N 份变体表；相同输入，相同输出字节。（[详情](docs/recolor.md)）。
+- **可以亲眼检验的 QA** —— 每状态 GIF 与contact sheet，让运动在交付前先以运动的方式被评判。除非运动 QA 真正通过，循环式位移（走/跑）始终视为实验性。
+- **独立的素材工具** —— 构建可重复的背景、从脚部锚点投射阴影，并检查时序、重复姿势与接地证据。脚部含糊不清时将产出一份未经验证的测量结果（[详情](docs/asset-tools.md)）。
+- **可选的场景创建** —— 把现有 PNG、外部帧序列、循环条带或运行时图集摆放到命名平面上，配合相机运动与共享阴影投射。精灵图生成可以在这一步之前就完成（[详情](docs/scene.md)）。
 
-## Quickstart
+## 命令行
 
 ```bash
-# install (Pillow, NumPy) into a fresh virtualenv — the venv is the only supported interpreter
+# 安装（Pillow、NumPy）到全新虚拟环境 —— venv 是唯一受支持的解释器
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 sprite-gen --help
 ```
 
-**A · atlas rows** — one still to a runtime atlas.
+**A · 图集行** —— 从一张静态图到运行时图集。
 
 ```bash
-sprite-gen prepare --out-dir <run> --character-id <id> --base-image base.png   # request, guides, prompts
-sprite-gen gen-set --run-dir <run> --provider codex                            # every state row, 4 at a time
-sprite-gen extract --run-dir <run>                                             # chroma → transparent frames
+sprite-gen prepare --out-dir <run> --character-id <id> --base-image base.png   # 请求、指南、提示词
+sprite-gen gen-set --run-dir <run> --provider codex                            # 每个状态行，一次 4 个
+sprite-gen extract --run-dir <run>                                             # 色键 → 透明帧
 sprite-gen compose-atlas --run-dir <run>                                       # sprite-sheet-alpha.png + manifest.json
-sprite-gen curation --run-dir <run>                                            # (optional) pick, nudge, breathe
+sprite-gen curation --run-dir <run>                                            # （可选）挑选、微调、呼吸
 ```
 
-**B · video → loop** — one still to transparent loops (needs `ffmpeg`, `img2webp`, and your own `grok` login or `XAI_API_KEY`). Walk and run loops have their jump frames repaired and a direction set shares one cycle length through RIFE: install it once with `sprite-gen rife install`. Without it those loops are cut as filmed, with a warning ([loop-repair](docs/loop-repair.md)).
+**B · 视频 → 循环** —— 从一张静态图到透明循环（需要 `ffmpeg`、`img2webp`，以及你自己的 `grok` 登录或 `XAI_API_KEY`）。行走和奔跑循环的跳帧修复、方向组的周期对齐都用 RIFE：用 `sprite-gen rife install` 安装一次。没有它时，这些循环按拍摄原样裁切，并留下警告（[loop-repair](docs/loop-repair.md)）。
 
 ```bash
 sprite-gen video-set --base side=still.png --states idle,walk,run,jump,attack --out-dir set/
-# per item: video-canvas → video → video-frames → video-loop; set/table.md names every result
+# 每项依次：video-canvas → video → video-frames → video-loop；set/table.md 列出每个结果的名称
 ```
 
-Making clips through a video MCP connected to your agent? With ZCRE's (지크), the agent makes the clip on your own ZCRE account and sprite-gen cuts it: `sprite-gen video-prompt --direction side --state walk --no-last-frame` prints the prompt, then `video-frames` and `video-loop` take the mp4, and `video-cycle-align` gives a walk cut in several directions one cycle length. Walk, run and jump only, because ZCRE's Grok Imagine 1.5 has no end frame ([how](docs/video-pipeline.md#a-clip-from-a-video-mcp-on-your-agent--zcre)).
+通过连接到智能体的视频 MCP 生成片段？使用 ZCRE（지크）的 MCP 时，智能体用你自己的 ZCRE 账户生成片段，sprite-gen 负责切割：`sprite-gen video-prompt --direction side --state walk --no-last-frame` 输出提示词，`video-frames` 和 `video-loop` 接收 mp4，多个方向的行走循环再由 `video-cycle-align` 对齐为同一周期长度。ZCRE 的 Grok Imagine 1.5 没有结束帧，因此仅支持行走、奔跑和跳跃（[方法](docs/video-pipeline.md#a-clip-from-a-video-mcp-on-your-agent--zcre)）。
 
-A watch on one wrist, a pin on one side of the head? Turned over, a right-facing view puts it on the other side, so draw the left-facing views instead: `sprite-gen gen --direction side --facing left --handed "the black smartwatch=left wrist"` says where the item is in that view, `video-set --facing right,left --handed …` films each side and diagonal view both ways from its own still, and `sprite-gen handed-check` checks, frame by frame, that a colour-marked item is on the right side. Mirroring stays the default, since drawing the left views costs as much again ([how](docs/video-pipeline.md#handedness--an-item-on-one-side)).
+一只手腕上的手表、头一侧的发夹这类左右不同的角色：把朝右的画面翻转，物件就到了另一侧，所以朝左的方向要单独画。`sprite-gen gen --direction side --facing left --handed "the black smartwatch=left wrist"` 会在提示词里写明该方向下物件的位置，`video-set --facing right,left --handed …` 用各自画好的静帧把侧面和斜向方向两边都拍，`sprite-gen handed-check` 逐帧检查用颜色标记的物件是否在正确一侧。单独画朝左方向要多花同样的费用，所以默认仍是翻转（[方法](docs/video-pipeline.md#handedness--an-item-on-one-side)）。
 
-A title logo whose letters the model draws freely? `sprite-gen logo --provider codex --text "STARFALL" --style "painted fantasy" --out-dir logo/` letters the title into a title screen first, redraws only its lettering on a chroma key and cuts it out with its glow kept, then reads the text back and refuses a misspelt logo ([logo](docs/logo.md)).
-
-**C · utilities** — each stands alone.
+**C · 实用工具** —— 每个都可独立使用。
 
 ```bash
-sprite-gen cutout icon.png --white-check              # white/ivory → matte, magenta/green → chroma engine
-sprite-gen slice-sheet --sheet sheet.png --chroma-key magenta --grid 3x2   # multi-figure sheet → per-cell cuts
-sprite-gen unpack-atlas --atlas sheet.png             # finished atlas → curator-ready run (or --pngs-dir folder/)
+sprite-gen cutout icon.png --white-check              # 白/象牙 → 哑光, 洋红/绿 → 色键引擎
+sprite-gen slice-sheet --sheet sheet.png --chroma-key magenta --grid 3x2   # 多角色表 → 逐格切片
+sprite-gen unpack-atlas --atlas sheet.png             # 成品图集 → 可供策展的运行目录（或 --pngs-dir folder/）
 ```
 
-**D · post-processing** — refine a finished sheet without regenerating.
+**D · 后期处理** —— 不重新生成即可精修成品表。
 
 ```bash
 sprite-gen recolor-palette --base <run>/sprite-sheet-alpha.png --out palette.draft.json
 sprite-gen recolor --run-dir <run> --spec recolor.spec.json      # → <run>/variants/
-sprite-gen export-aseprite --run-dir <run>                       # Aseprite JSON for Phaser / Flame
+sprite-gen export-aseprite --run-dir <run>                       # 供 Phaser / Flame 使用的 Aseprite JSON
 ```
 
-**E · asset tools** — each accepts existing assets, including artwork from other tools.
+**E · 素材工具** —— 每个都接受现有素材，包括来自其他工具的美术资源。
 
 ```bash
 sprite-gen background-tile --source background.png --period 512 --overlap 32 --out tile.png
 sprite-gen shadow --source walk.strip.json --out-dir shadows/
 sprite-gen inspect-motion --source walk.strip.json --out motion.json
-# Only with known same-foot contact and an isolated foot ROI:
+# 仅在已知同一只脚接地且脚部 ROI 已隔离时使用：
 sprite-gen inspect-motion --source walk.strip.json --contacts 0:4 --foot-box 20,70,32,10 --out stance.json
 ```
 
-**S · scene** — an optional composition workflow. The [scene contract](docs/scene.md) includes a complete spec.
+**S · 场景** —— 一个可选的合成工作流。[场景契约](docs/scene.md)包含完整规格。
 
 ```bash
 sprite-gen scene-render --spec scene.json --out-dir render/ --formats png,mp4 --export-layers
 sprite-gen scene-inspect --spec scene.json --out scene-check.json
 ```
 
-The agent-facing workflow, gates and contracts live in [`SKILL.md`](SKILL.md).
+面向代理的工作流、门禁与契约位于 [`SKILL.md`](SKILL.md)。
 
-## Install as a skill
+## 模型登录与费用
+
+`gen --provider codex` 使用 Codex CLI 的登录方式。ChatGPT 登录沿用该账号的用量，使用 API 密钥登录时则按对应密钥计费。直接选择 `--provider openai` 会使用 `OPENAI_API_KEY`，按 API 调用计费。Grok 图像和视频使用 Grok CLI 登录或 `XAI_API_KEY`，其他提供方按 [图像生成说明](docs/gen.md) 配置。
+
+未指定提供方时默认使用 Codex。默认 Codex 无法运行时，程序会返回退出码 `75` 并请求选择。已经通过 `sprite-gen defaults save --codex-unavailable grok|openai` 设置回退偏好时，程序按该选择处理。详见 [默认提供方与回退](docs/gen.md#when-codex-cannot-run--ask-or-what-you-chose)。
+
+侧面角色可通过 `video-set --facing right|left` 指定朝向。朝向检测默认仅记录判断。需要自动修正时可显式指定 `--facing-fix mirror` 或 `gen --facing-fix regen`，操作前先检查角色的道具与身体左右是否允许翻转。
+
+## 作为技能安装
 
 ```bash
 python3 ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py \
-  --repo aldegad/sprite-gen --path . --name sprite-gen
+  --repo ghkkdb/sprite-gen --path . --name sprite-gen
 ```
 
-Image generation is part of this engine (`sprite_gen.gen`, providers `codex` and `grok` on a subscription you already pay for, plus an `openai` provider for servers and SaaS that bills per call and runs only when you chose it; the general `image-gen` skill is a thin shuttle over it). Every call uses **your own** credential, the subscription login first and an API key only without one, and nothing is shipped with the repo:
+`sprite-gen` 支持 CPython 3.11+。CI 仅使用 Python 3.14。安装环境需支持 `venv`/`ensurepip`。
 
-| Calls | First | Without it | Docs |
-|---|---|---|---|
-| `gen --provider codex` | the `codex` ChatGPT login | (a codex signed in with an API key bills that key) | [gen](docs/gen.md) |
-| `gen --provider grok`, `video*` | the `grok` CLI login | `XAI_API_KEY` | [gen](docs/gen.md#direct-grok-calls-and-authentication), [video](docs/video.md) |
-| `pixel-draw` | the `claude` (Claude Code) subscription login | `ANTHROPIC_API_KEY` | [pixel-draw](docs/pixel-draw.md#which-credential-a-call-runs-on) |
-| `gen --provider openai` | — | `OPENAI_API_KEY`, only when you chose it | [gen](docs/gen.md#subscription-first--openai-runs-only-when-you-chose-it) |
+## 致谢
 
-A call on an API key is billed per call and says so on stderr before the request leaves, also inside `gen-set` and `video-set`. A call that names no provider runs on codex; when codex cannot run (not signed in, or its usage used up) it stops and asks (exit 75) — or runs what you chose for that with `sprite-gen defaults save --codex-unavailable grok|openai` ([gen](docs/gen.md#when-codex-cannot-run--ask-or-what-you-chose)). `logo` makes its images and its text checks through `gen`'s providers, on the same credentials.
+组件行工作流受 Apache-2.0 许可的 `hatch-pet` 技能启发，但面向通用的游戏精灵图集，不包含任何宠物包或宠物视觉素材。
 
-`sprite-gen` supports CPython 3.11+; CI runs only 3.14. Python 3.10 is no longer supported. The quickstart needs a Python with working `venv`/`ensurepip`.
+社区贡献、实验及其来源的 pull request 记录在 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)。
+原作者维护的项目见 [aldegad/sprite-gen](https://github.com/aldegad/sprite-gen)，也可通过 [GitHub Sponsors](https://github.com/sponsors/aldegad) 支持上游开发。
 
-## Attribution
+## 许可证
 
-The component-row workflow is inspired by the Apache-2.0 licensed `hatch-pet` skill, but targets generic game sprite atlases and includes no pet packages or pet visual assets.
-
-Community contributions, experiments, and their originating pull requests are documented in [`CONTRIBUTORS.md`](CONTRIBUTORS.md).
-
-## License
-
-Apache-2.0
+[Apache-2.0 原文](LICENSE) · [归属声明](NOTICE)

@@ -1,50 +1,52 @@
-# `sprite-gen video-face` and `face-bake`: a talking face layer over body motions
+<a name="sprite-gen-video-face-and-face-bake-a-talking-face-layer-over-body-motions"></a>
+# `sprite-gen video-face` 和 `face-bake`：一个说话的人脸层上的运动
 
-This document owns the face request, the face pack, the rules of the face layer, the player `sprite-gen-face-v1.mjs`, `video-face`, and `face-bake`.
+本文档拥有面部请求、面部包、面层规则、玩家 `sprite-gen-face-v1.mjs`、`video-face`和`face-bake`。
 
-A body motion and its talking face are two layers. `video-face` cuts the lower face from a talking clip into a face pack and anchors it on every frame of every body motion. The layer covers the mouth, jaw line, cheeks, and chin down to the neck line. A mouth alone would leave the body's moving jaw and cheeks visible under a closed mouth. The pack's JavaScript player picks face frames for a voice. It draws them live in a browser page, or `face-bake` runs the same player through node and writes the result ahead of time.
+身体运动及其会说话的面是两层。 `video-face` 将下脸从一个会说话的夹子切割成一个面膜，并将其固定在每个身体运动的每一帧上。 该层覆盖了嘴巴、下巴线、脸颊和下巴直至颈线。 仅一张嘴就会使身体移动的下巴和脸颊在闭合的嘴下可见。 该包的 JavaScript 播放器选择面部框架作为声音。 它将它们实时绘制在浏览器页面中，或者 `face-bake` 通过节点运行相同的播放器并提前写入结果。
 
-## Quick start
+## Quick Start
 
-Put a reference still, a talking clip, and body clips in a face request. Clip frames are keyed `frame-*.png` files.
+在人脸请求中放置了一个参考、一个会话剪辑和身体剪辑。 剪辑帧是键控 `frame-*.png` 文件。
 
 ```bash
 sprite-gen video-face --request face-request.json --out pack/
 sprite-gen face-bake --pack pack/ --voice line.wav --out baked/
 ```
 
-To play a body clip from its start before the line, name it with `--play`. Its own mouth and sound play first.
+从它的开始前开始播放身体剪辑，用 `--play` 命名它。 它自己的嘴和声音首先播放。
 
 ```bash
 sprite-gen face-bake --pack pack/ --voice line.wav --out baked/ --play greet --tags "[surprised]" --video
 ```
 
-| `video-face` flag | Meaning |
+| `video-face` 标志 | 含义 |
 |---|---|
-| `--request` | Face request JSON containing the reference, face, talking clip, and body clips. |
-| `--out` | Pack folder to write. It must not exist. The pack is written in a temporary folder beside it and renamed when whole. |
-| `--jobs` | Processes reading anchors at once, and threads reading the other frames. Defaults to one per CPU this process may use, capped at the number of frames (no pool is started for a single frame). On Python 3.13 and later, `PYTHON_CPU_COUNT` sets that count, so a caller running several packs or test workers side by side can give each its share. Anchor reading takes most of a pack's time. |
+| `--request` | 人脸请求 JSON 包含参考、人脸、谈话剪辑和身体剪辑。 |
+| `--out` | 包文件夹写。 它不能存在。 该包被写在它旁边的临时文件夹中，并在整个时重命名。 |
+| `--jobs` | 一次处理读取锚，线程读取其他帧。 默认为每个 CPU 1 此过程可能使用的，封顶为帧数（单帧没有启动池）。 在 Python 3.13 及更高版本上，`PYTHON_CPU_COUNT` 设置了这些数值，因此并排运行多个包或测试工作者的调用者可以提供每个共享。 锚阅读占用了大部分时间。 |
 
-| `face-bake` flag | Meaning |
+| `face-bake` 标志 | 含义 |
 |---|---|
-| `--pack` | Face pack folder. |
-| `--voice` | Line voice in any sound format ffmpeg reads. |
-| `--out` | Output folder, new or empty. |
-| `--play` | Body clip to play from its start before the line, with its own mouth and sound first. |
-| `--start-cell` | Loop cell where the line is requested without `--play`. Default: `0`. |
-| `--tags` | Line tags, such as `[surprised]`. |
-| `--lead` | Seconds of silence before the voice. Default: `0.5`. |
-| `--tail` | Seconds of silence after the voice. Default: `0.6`. |
-| `--video` | Also write `baked.mp4` with the frames over a flat matte and the sound. |
-| `--beside` | Also write `beside.mp4`. It puts the supplied `frame-*.png` files on the left and the bake on the right, with the bake's sound. Supply exactly as many frames as the bake writes. |
-| `--video-height` | MP4 height. Default: the frames' height. |
-| `--matte` | MP4 background as six hex digits. Default: `2a2430`. |
+| `--pack` | 面膜文件夹。 |
+| `--voice` | 任何声音格式的语音 ffmpeg 读取。 |
+| `--out` | 输出文件夹，新的或空的。 |
+| `--play` | 从开始前的线条开始，以自己的嘴和声音为先。 |
+| `--start-cell` | 线路在没有`--play` 的情况下请求线路。 默认值：`0`。 |
+| `--tags` | 线路标签，如 `[surprised]`。 |
+| `--lead` | 语音前的静音秒数。 默认值：`0.5`。 |
+| `--tail` | 语音后的静音秒数。 默认值：`0.6`。 |
+| `--video` | 也写`baked.mp4` 带帧的平板上 和声音。 |
+| `--beside` | 也写`beside.mp4`。 它将随附的 `frame-*.png` 文件放在左侧，将 Bake 放在右侧，带有烘焙的声音。 提供与烘焙写的一样多的帧。 |
+| `--video-height` | MP4 高度。 默认值：框架的高度。 |
+| `--matte` | MP4 背景为六个十六进制数字。 默认值：`2a2430`。 |
 
-`face-bake` needs `ffmpeg` on PATH to read the voice and write MP4 files. It needs `node` on PATH to run the pack's player. Without node, it stops and says so.
+`face-bake` 需要 `ffmpeg` 的路径读取语音和写入 MP4 文件。 它在路径上需要 `node` 来运行包的播放器。 没有节点，它就停下来说。
 
-## The request
+<a name="the-request"></a>
+## 请求
 
-The request has kind `sprite-gen-face-request` and version `1`. Paths are relative to the request file. This example uses a 480 px reference.
+请求有 `sprite-gen-face-request` 和版本 `1`。 路径是相对于请求文件的。 此示例使用 480 像素的参考。
 
 ```json
 {
@@ -66,197 +68,207 @@ The request has kind `sprite-gen-face-request` and version `1`. Paths are relati
 }
 ```
 
-| Field | Meaning |
+| 场 | 含义 |
 |---|---|
-| `fps` | Pack frame rate. |
-| `reference` | Rest pose and still from which the clips were made. Its pixels define the `face` coordinates. |
-| `face.mouth` | Centre of the closed mouth. The mouth reading, open-area zone, and step box sit around it. |
-| `face.eyes` | Two boxes in `x0, y0, x1, y1` order. They are excluded from the layer's weight and anchor band. |
-| `face.lower_face.top` | Top edge across the cheeks, in reference y coordinates. Weight is zero above it. |
-| `face.lower_face.box` | Bounds within which a lower face can be. |
-| `face.lower_face.seeds` | Skin points on the cheeks and chin from which the lower face grows. They must sit on reference skin. |
-| `face.band_bottom` | Y coordinate below which the anchor band reads nothing. The neck and choker below it belong to the body. A hand counts only above it. |
-| `talk.frames` | Folder of keyed, square `frame-*.png` talking frames. It needs six or more frames and can use `video-frames` output. |
-| `talk.place` | `[x, y, side]` showing where the talking clip's square frame lies on the reference. Default: `[0, 0, reference width]`. |
-| `body[]` | Body motions. Exactly one has `loop: true`; it is the rest motion to which the others return and talks only through the face layer. |
-| `body[].name` | Letters, digits, `-`, and `_`. |
-| `body[].place` | Placement in the same form as `talk.place`. |
-| `body[].sound` | The clip's own sound, copied into the pack. |
-| `body[].own_mouth` | `[0, end seconds]`, the initial span during which the clip uses its own mouth. |
-| `body[].mouth_timeline` | Tab-separated file with `frame`, `state`, and `sound` columns, with one row per frame from `0`. Use this or `own_mouth`, never both. |
+| `fps` | 包帧率。 |
+| `reference` | 静止姿势和制作夹子的静止位置。 它的像素定义了 `face` 坐标。 |
+| `face.mouth` | 闭嘴中心。 读嘴、开口区域和台阶框围绕它。 |
+| `face.eyes` | 两个盒子 `x0, y0, x1, y1` 顺序。 它们被排除在图层的重量和锚带之外。 |
+| `face.lower_face.top` | 顶边的顶边，在参考 Y 坐标中。 重量高于它。 |
+| `face.lower_face.box` | 边界可以在其中有一个下表面。 |
+| `face.lower_face.seeds` | 下脸生长的脸颊和下巴上的皮肤点。 他们必须坐在参考皮肤上。 |
+| `face.band_bottom` | Y 坐标下方的锚带无读数。 它下面的颈部和项链属于身体。 一只手只在它之上计数。 |
+| `talk.frames` | 键控、方形 `frame-*.png` 通话帧。 它需要六个或更多帧，可以使用 `video-frames` 输出。 |
+| `talk.place` | `[x, y, side]` 显示对话剪辑的方形框架位于参考处。 默认值：`[0, 0, reference width]`。 |
+| `body[]` | 身体运动。 正好一有 `loop: true`； 它是其他人返回并仅通过面层交谈的其余动作。 |
+| `body[].name` | 字母、数字、 `-`, 和 `_`. |
+| `body[].place` | 以与 `talk.place` 相同的形式放置。 |
+| `body[].sound` | 剪辑自身的声音，复制到包中。 |
+| `body[].own_mouth` | `[0, end seconds]` 口。 |
+| `body[].mouth_timeline` | Tab分隔文件与`frame`， `state` 和 `sound` 列，从 `0` 每帧一行。 使用 this 或 `own_mouth`，绝不两者兼而有之。 |
 
-For a mouth timeline, the own-mouth span ends at the first `closed` frame after the last `voiced` frame. A mouth that closes while sound is still voiced is inside a word. `video-face` refuses a timeline if the mouth never closes after its last sound or if its rows do not match the clip's frames.
+对于嘴的时间线，自己的嘴跨度在第一个结束 `closed` 最后一帧 `voiced` 框架。 一个单词中，在声音仍然发出声音的情况下闭合的嘴。 `video-face` 如果嘴巴在最后一次声音后从未闭合或其行与剪辑的帧不匹配，则拒绝时间线。
 
-## What `video-face` does
+<a name="what-video-face-does"></a>
+## `video-face` 做什么
 
 ### 1. Anchors
 
-Each frame of each clip is laid on the reference with the engine's cell resampler and its `place`. An anchor reads the similarity that maps the reference face to that frame: place, size, and tilt.
+每个剪辑的每一帧都放置在发动机的单元格重采样器及其 `place` 的参考上。 锚点读取将参考面映射到该框架的相似性：放置、大小和倾斜。
 
-The anchor band runs from the feather of the reference's own weight to 30 px beyond it. It stays above `band_bottom` and excludes the eyes. It excludes the jaw because the jaw moves during speech.
+锚带从参考自身重量的羽毛延伸到超出它的 30 像素。 它保持在 `band_bottom` 以上并排除眼睛。 它排除了下巴，因为下巴在语音中移动。
 
-The first place match uses masked normalised cross-correlation within 48 px. If the best match sits on the search rim, the search extends to 96 px. Size is tried from 0.96 to 1.04 in steps of 0.02, and tilt from -4 to 4 degrees in steps of 1. Each pair is laid through that place and matched again within 3 px. The least cost wins. A parabola through its neighbours refines size and tilt.
+第一个位置匹配使用 48 px 内的屏蔽归一化互相关。 如果最佳匹配位于搜索轮辋上，则搜索扩展到 96 像素。 尺寸是从 0.96 到 1.04 的步长为 0.02，并以 1 的步长从 -4 度倾斜到 4 度。每对通过该位置放置并在 3 px 内再次匹配。 成本最低的获胜。 穿过邻居的抛物线可以精细化大小和倾斜。
 
-A best match on the grid rim is read again on a grid twice as wide: size 0.92 to 1.08 and tilt -8 to 8 degrees. The place required by a size and tilt can be more than 3 px from the first reading. A 3 by 3 grid is therefore read again around the place, size, and tilt it found until the place stays, for at most 4 passes.
+网格上的最佳匹配在网格上再次读取两倍宽：尺寸 0.92 到 1.08 并倾斜 -8 到 8 度。 从第一次读数开始，尺寸和倾斜所需的位置可以超过 3 像素。 因此，在该位置、大小和倾斜度周围再次读取 3 x 3 的网格，直到该地方停留，最多 4 次。
 
-Each anchor number is checked against the median of 5 surrounding frames, wrapping around a loop. A reading farther than three scaled MADs and farther than 0.5 px in place, 0.01 in size, or 0.3 degrees in tilt is replaced by the window medians. Anchors depend only on the reference and the clip's own frames. Naming other clips in the request does not change them. `--jobs` runs anchor reading in processes.
+每个锚点编号与周围 5 个帧的中值相符，环绕一个环。 一个读数远远超过三个缩放的 MAD 并且比 0.5 PX 的大小更远，0.01 的大小或 0.3 的倾斜度被窗口中位数取代。 锚点仅取决于引用和剪辑自己的框架。 命名请求中的其他剪辑不会更改它们。 `--jobs` 在进程中运行锚点读取。
 
-The band lies round the reference's own lower face: hair edge, headset, cheeks, and nose. A head that turns moves its hair, headset, and cheeks further than its mouth, so the band's place carries the layer off the mouth. A body frame's place is therefore read again on a ring of skin round the mouth. This applies to body clips only. The talking clip keeps its band anchors, because its jaw moves as it talks and the layer is cut from it.
+表带围绕着参考者自己的下脸：头发边缘、耳机、脸颊和鼻子。 转动的头部将其头发、耳机和脸颊移动到比嘴更远的地方，因此乐队的位置将该层从嘴巴上移开。 因此，在嘴巴周围的皮肤环上再次读取身体框架的位置。 这仅适用于身体夹。 会说话的夹子保持其带锚，因为它的下巴在说话时会移动，并且层是从它上切下来的。
 
-The ring is the reference's own lower face, its weight, between two ellipses centred on `face.mouth`, with inner half axes 30 by 14 px and outer half axes 60 by 42 px, where the reference is at least 200/255 opaque. The mouth inside the inner ellipse is left out, because a body's closed mouth can smile more or less than the reference's. A body frame is read on the ring when its own mouth, read through its band anchor, is closed. The mouth reading is the one used for talking frames: a mouth 5 px tall or less is closed. Size and tilt stay the band's. Only the place is read again. The frame laid through its band anchor is matched to the ring with masked normalised cross-correlation within 16 px. If the best match sits on the search rim, the search extends to 32 px.
+环是基准自身的下表面，其重量，位于以 `face.mouth` 为中心的两个椭圆之间，内半轴为 30 x 14 px 和外半轴 60 x 42 px，其中参考至少是 200/255 不透明。 内椭圆内的嘴被遗漏了，因为身体闭合的嘴可以比参考的更多或更少地微笑。 当它自己的嘴通过其带锚读取时，在环上读取身体框架。 口读是用于说话框架的一种：嘴巴高或更小 5 px 是闭合的。 尺寸和倾斜保持带子的。 只有这个地方再次被阅读。 通过其带锚铺设的框架与 16 px 内的屏蔽归一化互相关的环匹配。 如果最佳匹配位于搜索轮辋上，则搜索将扩展到 32 像素。
 
-Each read frame's move, ring place less band place, is checked against the moves read among the 5 frames round it, wrapping on a loop, when three or more of them were read. A move farther from their median than three scaled MADs and farther than 0.5 px is a misreading and takes their median. A frame whose mouth is not read closed takes the move of the read frames round it, because an open mouth moves the jaw and the skin round it: linear between the nearest read frame on each side, wrapping on a loop, and before the first or after the last read frame, the nearest one's move. A body clip with no closed frame keeps the band's places.
+每个读取帧的移动，环放置较少的带位置，与周围的 5 帧之间的移动读取，包裹在一个循环中，当三个或更多时读取它们。 远离他们的中位数的移动距离比三个规模的 MAD 更远，并且比 0.5 PX 更远，这是一种误读，取而代之的是它们的中位数。 一个嘴没有被读的框架会把读框的移动围绕它，因为张开的嘴移动了下巴和周围的皮肤：两边最近的读框之间的线性，在循环之前，在第一个或最后一个读取框之后，最近的一个移动。 没有闭合框架的身体夹保持乐队的位置。
 
 ### 2. Weight
 
-Lower faces are read from the reference and every clip frame, then brought into reference coordinates through their anchors and joined. A lower face is opaque skin lighter than luma 175, grown from the seeds inside the box below the top edge. Its outline and mouth lines stop that growth.
+从参考和每个剪辑帧中读取下表面，然后通过它们的锚点将其引入参考坐标并连接。 下脸比Luma 175更轻的不透明皮肤，它是从顶部边缘下方盒子内的种子中生长出来的。 它的轮廓和嘴线阻止了这种增长。
 
-A frame adds no more than 12 px beyond the reference's own lower face. This includes a dropped jaw without growing into a hand or sleeve. Holes from open mouths and lines are filled.
+A 帧在参考本身的下表面上添加不超过 12 像素。 这包括下巴下垂，没有长成手或袖子。 张开嘴和线条的孔被填充。
 
-The weight is 1 on the union grown by 6 px. It falls to 0 over the next 10 px with a cosine-squared curve. It is 0 above the top edge and rises to 1 over 14 px. It is 0 on the eye boxes, grown by 6 px and feathered over 5 px.
+结合生长 6 px 的联合体重为 1。 在接下来的 10 px 中，它的余弦平方曲线下降到 0。 它位于顶部边缘上方 0 并在 14 像素上上升到 1。 它在眼盒上为 0，生长 6 像素，羽化超过 5 像素。
 
-### 3. Talking frames
+<a name="3-talking-frames"></a>
+### 3. 通话帧
 
-Each talking frame is read in reference coordinates through its anchor. The mouth is the dark line or opening nearest `face.mouth`, at least 18 luma below the box's skin and away from headset grey. Its corners are its leftmost and rightmost pixels.
+通过其锚在参考坐标中读取每个对话框。 嘴巴是暗线或最接近的 `face.mouth`，在盒子的皮肤下方至少 18 度，远离耳机灰色。 它的角是最左边和最右边的像素。
 
-Lift is how far the mouth's top edge in its middle third sits below the chord between the corners, in px. Positive lift means a smile with raised corners. The reading also records height and open area. Open area counts pixels around the mouth more than 40 luma from the reference's closed mouth.
+LIFT 是嘴的顶部边缘在中间的三分之一处位于角落之间的弦线下方，以 px 为单位。 积极的提升意味着带有凸起角落的微笑。 读数还记录高度和开放区域。 开放区域从参考的闭合嘴中计算嘴周围的像素超过 40 度。
 
-A mouth 5 px tall or less is closed. A closed mouth with lift of at least 0.35 px smiles; below that it is neutral. A closed mouth is one line, not a gap. Omitting one between two frames of the same expression would split that run into two turns.
+一个 5 px 高或更小的嘴被关闭。 闭合的嘴至少有 0.35 PX 的升力； 下面是中立的。 闭合的嘴是一条线，而不是一个间隙。 在同一表达式的两帧之间省略一个将分成两个回合。
 
-An open run takes the set of the closed frames on both sides. A run between a smiling and a neutral closed frame turns between expressions and belongs to neither set. The step between any two talking frames is read on the face around the mouth with the engine's loop analysis features, in units of the talking clip's median step.
+开放式运行采用两侧封闭的框架。 一个微笑和一个中立的闭合框架之间的跑步在表情之间切换，不属于任何一组。 任何两个会说话的框架之间的步骤都以引擎的环路分析功能（以对话片段的中间步长为单位）在嘴巴周围的脸上读取。
 
 ### 4. Sprites
 
-A talking frame in the smile or neutral set becomes a sprite at the talking clip's own resolution. Its alpha starts with the weight and removes what must remain the body's where the face meets it. This includes dark grey and black reaching inward from the boundary, such as a headset boom or choker, and lines drawn in the feather. The removal prevents a second, faint line. Median colour over the feather moves the sprite's colour onto the reference's colour.
+微笑或中性组中的谈话框架成为说话剪辑自身分辨率的精灵。 它的 alpha 以重量开始，并去除了身体必须保持的身体所在的位置。 这包括从边界向内的深灰色和黑色，例如耳机吊杆或项链，以及在羽毛中绘制的线条。 移除防止了第二条微弱的线。 羽毛上的中值颜色将精灵的颜色移动到参考的颜色上。
 
-A sprite leaves out the weight's outermost 2 px, where the weight is under 0.1. Mapping a sprite to the talking clip's pixels and back spreads its edge by a pixel, and nothing may change outside the weight. Where a sprite does not cover a pixel, the lay leaves that pixel exactly as it was, including the colour a keyed cell keeps under no coverage.
+一个精灵遗漏了权重的最外面的 2 像素，其中重量在 0.1 下。 将精灵映射到会说话的剪辑的像素和后部将其边缘按像素扩展，并且在权重之外不会发生任何变化。 在精灵不覆盖像素的情况下，Lay 将该像素完全保留，包括键控单元不覆盖的颜色。
 
-### 5. Body frames
+<a name="5-body-frames"></a>
+### 5. 车身框架
 
-Each body cell is copied with its anchor and a keep image for anything that must stay above the face layer. The keep contains the body's own dark grey and black reaching inward from the boundary, its lines in the feather, and a hand. For both the inward dark grey and black and the hand, the body's own mouth line or opening is read like a talking frame's mouth, filled and grown 2 px; the dark grey and black exclude it, and the hand uses it to separate mouth skin from hand skin. A dark outline can join the mouth's rim to the outside through a finger's outline, a palm, and a sleeve when a finger touches the mouth's corner. The mouth belongs to the layer, and nothing of it stays on top except where a hand meets it.
+每个身体单元格都复制了它的锚点和一个保留图像，用于任何必须停留在面层之上的东西。 守卫包含身体自己的深灰色和黑色，从边界向内延伸，它在羽毛中的线条和一只手。 对于向内的深灰色和黑色和手来说，身体自己的嘴线或开口读起来就像一个会说话的框架的嘴，填充和生长 2 px； 深灰色和黑色排除了它，手用它将口腔皮肤与手部皮肤分开。 当手指碰到嘴角时，深色轮廓可以通过手指的轮廓、手掌和袖子将嘴的边缘连接到外部。 嘴属于这层，除了一只手遇到它的地方，它没有停留在上面。
 
-A hand differs from the reference face by more than 48 in any channel and reaches inward from outside the layer. The frame's light, warm skin is divided into pieces using drawn lines as walls. Teeth and white streaks do not count as skin. The piece that overlaps the reference's lower face most is the face. Other skin pieces touched by the outside piece belong to the hand, with their surrounding lines. A skin piece that lies half or more inside the body's own mouth belongs to the mouth, even when a finger at the corner joins it to the hand, and the layer covers it. A hand counts where at least 400 px lie on the weight's flat part above `band_bottom`.
+在任意通道中，手与参考面相差超过 48 个，并从层外向内到达。 框架的浅色、温暖的皮肤被划分为墙壁。 牙齿和白色条纹不算作皮肤。 与参考的下表面最重叠的部分是面。 其他被外面块接触的皮肤碎片属于手，它们的周围线条。 位于身体自己嘴里的一半或更多的皮肤片属于嘴巴，即使拐角处的手指将其连接到手上，并且该层覆盖了它。 一只手在 `band_bottom` 上方的重量平坦部分至少有 400 px 的位置。
 
-The body's own open mouth is kept only where it meets a hand. The face's own skin is never counted as hand skin.
+身体自己张开的嘴只保存在它与手相交的地方。 脸上自己的皮肤永远不会被算作手部皮肤。
 
 ### 6. Entry
 
-The clip's own mouth is read at the end of `own_mouth`, or at the first frame if there is no such span. The same 0.35 px lift line selects smile or neutral.
+在 `own_mouth` 的末尾读取剪辑自己的嘴，如果没有这样的跨度，则在第一帧处读取。 相同的 0.35 PX 提升线选择微笑或中性线。
 
-The rest is a closed talking frame in that set from which the line opens and to which it closes. The nearest lift wins. Among closed frames within 0.5 px of that nearest lift, the one with the smallest switch wins.
+其余部分是该线路的封闭对话框，线路从该组打开并关闭。 最近的电梯获胜。 在最近电梯的 0.5 PX 内的闭合框架中，具有最小交换机的一帧获胜。
 
 ### 7. Switch
 
-For every body frame and every rest used by the pack, the switch measures how far laying that rest moves the face. It divides by the larger of the body's median step and the talking clip's median step. A body that only breathes can step much less than a talking face. The layer comes on or goes off only when the switch is within the jump line, 1.4.
+对于每一个车身框架和每一个支架使用的休息，开关都测量了躺着多远移动面部。 它除以身体的中位步和谈话夹的中间步长中的较大者。 只有呼吸的身体可以比说话的脸少得多。 仅当开关位于跳线内，1.4 时，层才会打开或关闭。
 
 ### 8. Rules
 
-The pack records the flap's numbers, the pick's costs, the open area wanted for each mouth level, the jump line of 1.4, and the enter line. Level `L` of 6 wants `L/6` of the talking clip's widest open area. The enter line is the talking clip's largest step divided by its median step.
+包记录襟翼的编号、拨片的成本、每个嘴水平所需的开放区域、1.4 的跳线和进入行。 6 级 `L` 想要 `L/6` 的对话夹最宽的开放区域。 Enter 行是 Talking Clip 的最大步骤除以其中值步骤。
 
-## The pack
+<a name="the-pack"></a>
+## 包
 
-The pack has kind `sprite-gen-face-pack` and version `1`. `face-bake` checks every listed file against its SHA-256 digest. It refuses a pack changed after creation.
+包有 `sprite-gen-face-pack` 和 `1` 版本。 `face-bake` 根据其 SHA-256 摘要检查列出的每个文件。 它拒绝在创建后更改包。
 
-| Path | What |
+| 路径 | 什么 |
 |---|---|
-| `face-pack.json` | FPS, size, rules, requested face geometry, and every talking frame's set, open area, mouth reading, sprite file, and map to the reference. It also contains the two sets and their closed frames, the step matrix, body cells, anchors as maps from the reference, each body row's `ring`, every frame's move in px as x and y, and `ring_read`, the frames read on the ring, keeps, `own_mouth`, entry and switch tables, own sounds, player, and every file's SHA-256 digest. |
-| `sprite-gen-face-v1.mjs` | Player copied from the package. |
-| `face/frame-NNNNN.png` | Sprites indexed by talking frame. |
-| `body/<name>/frame-NNNNN.png` | Body cells. |
-| `body/<name>/keep-NNNNN.png` | Parts of a body cell that stay on top, where present. |
-| `body/<name>/sound.wav` | A clip's own sound. |
-| `weight.npy` | Layer weight in reference coordinates. |
-| `report.json` | Per clip anchor ranges; band residual median, p90, and maximum with anchor, place only, and no alignment; misread frames; frames using the wide grid or wide search; per body clip, `ring_read`, how many frames were read on the ring, and `ring_move`, the median, p90, and maximum length of the move; and hand frames. It also records expression sets, each body's entry, and how many frames can switch on for each rest. |
+| `face-pack.json` | FPS、大小、规则、请求的面几何形状，以及每个对话框的设置、开放区域、口读、精灵文件和 映射到参考。 它还包含两个集合和它们的闭合帧，阶跃矩阵，体细胞，作为参考的映射的锚，每个体行的`ring`，每个帧在PX中的移动作为X和Y，以及`ring_read`， 在环上读取的帧，保持，`own_mouth`，输入和切换表，自己的声音，播放器和每个文件的SHA-256摘要。 |
+| `sprite-gen-face-v1.mjs` | 从包中复制的播放器。 |
+| `face/frame-NNNNN.png` | 按对话帧索引的精灵。 |
+| `body/<name>/frame-NNNNN.png` | 体细胞。 |
+| `body/<name>/keep-NNNNN.png` | 停留在顶部的体细胞的部分，存在。 |
+| `body/<name>/sound.wav` | 自己的声音。 |
+| `weight.npy` | 参考坐标中的层重。 |
+| `report.json` | 每个夹锚范围； 带残差中值、p90 和最大带锚、仅放置和无对齐； 误读帧； 使用宽网格或广泛搜索的框架； 每个身体剪辑，`ring_read`，在环上读取了多少帧，以及 `ring_move`、中值、P90 和移动的最大长度； 和手框。 它还记录表达集、每个主体的条目以及每次休息可以打开多少帧。 |
 
-## The player
+<a name="the-player"></a>
+## 播放器
 
-`sprite-gen-face-v1.mjs` is the one place where the line, pick, and scene rules run. It exports these functions for browser and node.
+`sprite-gen-face-v1.mjs` 是线路、选角和场景规则运行的地方之一。 它为浏览器和节点导出这些函数。
 
-| Export | Result |
+| 出口 | 结果 |
 |---|---|
-| `mouthTrack(samples, sampleRate, rules, { fps, tags })` | Voice mouth levels from 0 to 6, one per frame. |
-| `pickFaces(pack, levels, set, rest)` | A talking frame in one set or its rest for each output frame. |
-| `planScene(pack, { play, start, levels, layer })` | Body, cell, face, and layer state for each output frame. It also returns `own_mouth`, the own-mouth end frame; `line_start`, the frame the voice and layer start; and `wait`, the frames waited after the own mouth. |
-| `loadFacePack(url)` | Loads a pack. |
-| `createFacePlayer(canvas, pack, { audioContext })` | Live player with `start()`, `stop()`, `play(name)`, and `say(voice, { tags })`. |
+| `mouthTrack(samples, sampleRate, rules, { fps, tags })` | 语音口级从 0 到 6，每帧 1 个。 |
+| `pickFaces(pack, levels, set, rest)` | 一套通话帧或每个输出帧的其余部分。 |
+| `planScene(pack, { play, start, levels, layer })` | 每个输出帧的体、单元、面和层状态。 它还返回`own_mouth`，自嘴端框； `line_start`，帧的语音和层开始； 和`wait`，各帧在自己的嘴后等待。 |
+| `loadFacePack(url)` | 装载一包。 |
+| `createFacePlayer(canvas, pack, { audioContext })` |带`start()`的现场播放器， `stop()`、`play(name)`和`say(voice, { tags })`。 |
 
-### The line
+<a name="the-line"></a>
+### 线
 
-The voice is folded to mono. Loudness is RMS over 1/48 s windows sampled every 1/96 s, smoothed over three windows, and divided by the line's loudest value.
+声音被折叠成单声道。 响度是在 1/48 S 窗口上的 RMS 对每个 1/96 S 进行采样，平滑在三个窗口上，并除以最响亮的值。
 
-A syllable is a peak above 0.12 that stands 0.05 above the lower of its neighbouring dips, searched 10 steps to either side. If two syllables are within 1/12 s, the louder remains. A syllable opens to level 2 through 5 according to its loudness within the line's range. With `[surprised]` or `[gasps]`, a syllable louder than 0.85 opens to level 6.
+a 音节是 0.12 上方的峰值，位于其相邻的下方下方的 0.05，搜索到两侧的下方 10 步。 如果两个音节在 1/12 S 内，则声音更大。 音节根据线路范围内的响度打开到 2 级到 5 级。 使用 `[surprised]` 或 `[gasps]` 时，比 0.85 更大的音节打开到 6 级。
 
-The peak level lands on the frame one ahead of the syllable. The preceding frame gets half that level, rounded up. The following frame gets two fifths, rounded down. Other frames are closed. No frame changes by more than 3 levels; a neighbour is raised instead of cutting an opening. Rounding follows Python's rule: halves go to the even neighbour.
+峰值电平位于一帧之前 音节。 前一帧达到了一半的水平，四舍五入。 下面的帧得到五分之二，向下取整。 其他框架是关闭的。 没有超过 3 个级别的帧变化； 一个邻居被抬起而不是切开一个开口。 四舍五入遵循 Python 的规则：一半进入甚至邻居。
 
-### The pick
+<a name="the-pick"></a>
+### 选购
 
-The pick uses Viterbi over each frame in one expression set and the rest, for every output frame. It starts and ends on the rest. Frames outside the set are never shown, so the expression entered for a line remains its expression.
+在一个表达式集的每一帧中，每个输出帧都使用 Viterbi，其余的则使用 Viterbi。 它在其余部分开始和结束。 集合之外的帧永远不会显示，因此为一行输入的表达式仍然是其表达式。
 
-A frame normally advances to the talking clip's next frame. Holding costs 0.6. Jumping to a frame within 1.4 median steps of that next frame costs 1.5 plus the step. Entering from rest or exiting to it costs 1.0 and is allowed only within the enter line.
+A 帧通常会前进到 Talking Clip 的下一帧。 持有成本 0.6。 跳转到 1.4 中的下一帧的中值步长中的帧，花费 1.5 加上步长。 从休息或退出进入它需要 1.0，并且仅允许在 Enter 行内。
 
-A frame's cost is the distance between its open area and the area wanted by the level, measured in one level's area. Opening less than wanted costs three times as much as opening more. The rest costs the wanted area.
+一帧的成本是其开放区域与层所需区域之间的距离，以一层区域为单位测量。 开张比想要的少三倍多。 其余的费用是通缉区域。
 
-### The scene
+<a name="the-scene"></a>
+### 场景
 
-A line requested during a body clip's `own_mouth` span waits until that span ends. The clip's own mouth and sound play through it.
+在 body clip 的 `own_mouth` 范围内请求的一条线等待该跨距结束。 剪辑自己的嘴和声音通过它播放。
 
-The body at the end of that span names the line's set and rest. The voice and layer start together at the first frame whose switch to that rest is within the jump line, 1.4. Until then the clip shows as it is, with the layer off and no voice playing. A voice never plays on a frame whose mouth cannot move. If the layer is already on, the voice and layer start at once in its current set and rest. A clip that plays once returns to the loop from the loop's first cell. If no suitable frame occurs within the body clip and one round of the loop, `planScene` refuses the line and the player throws.
+该跨度末端的主体命名线的集合和休息。 语音和层从第一帧开始，其切换到跳线内，1.4。 在此之前，剪辑显示为，层关闭，没有语音播放。 一个嘴不能动的框架上，一个声音永远不会播放。 如果该图层已经打开，则语音和层在其当前集合中立即开始并休息。 播放一次的剪辑从循环的第一个单元格返回到循环。 如果身体夹子和循环一轮中没有合适的框架，`planScene` 拒绝线路，玩家投掷。
 
 ### Live
 
-The audio context supplies one frame clock. `play(name)` starts a body clip and its own sound. `say(voice)` decodes the voice, computes levels, and plays it at the plan's `line_start` with the layer. The player keeps one queue of every `play` and `say` request, in the order the calls are made. As soon as a request is made, its sound starts to load and decode while the request waits: the clip's own sound for `play`, the voice for `say`. A request whose sound arrives late keeps its place in the queue.
+音频上下文提供一帧时钟。 `play(name)` 开始一个身体剪辑和它自己的声音。 `say(voice)` 解码语音，计算电平，并在计划的 `line_start` 与层一起播放。 播放器按照调用的顺序排列每个 `play` 和 `say` 请求的一个队列。 一旦发出请求，它的声音在请求等待时开始加载和解码：`play` 的剪辑自己的声音，`say` 的语音。 声音迟到的请求将其位置保持在队列中。
 
-A request starts on the frame after the request before it has ended. A line ends when all of its frames have shown, and its voice has ended by then. So two voices never overlap, and a line never replaces another line's plan. There is one exception. A line placed right after a clip with its own mouth is planned together with that clip, the way `planScene` plans a clip and a line. This is the same plan that `face-bake --play` bakes. The line's voice and layer start at the plan's `line_start`, after the own-mouth span. The clip's scene then ends with the line. The exception needs the line's voice to be decoded before the clip's own-mouth span ends. It also applies when the line was requested just after `play`, before the clip started. If the voice is decoded only after the span has ended, the line waits for the clip to end, like any other request. Only the first line after such a clip joins it. A line requested after that waits until the first line has ended.
+请求在请求结束之前在帧上启动。 当它的所有帧都显示出来时，一条线路结束，到那时它的声音已经结束。 所以两个声音永远不会重叠，一条线永远不会取代另一条线的计划。 有一种例外。 与该夹子一起计划在剪辑之后放置的一条线，就像 `planScene` 计划一个夹子和一条线一样。 这与 `face-bake --play` 烘焙的计划相同。 线路的语音和层从计划的 `line_start` 开始，在自己的嘴跨度之后。 然后剪辑的场景以线路结束。 异常需要在剪辑自己的嘴跨度结束之前解码线路的声音。 它也适用于在 `play` 之后、剪辑开始之前请求该行时。 如果语音仅在跨度结束后被解码，则该行会像任何其他请求一样等待剪辑结束。 只有在这样的剪辑之后的第一行加入它。 之后请求的一行等待直到第一行结束。
 
-Each call returns a promise that resolves when its scene ends. When a line joins a clip, both promises resolve together. The queue has no length limit and drops nothing. A request whose sound does not load or decode, or whose line `planScene` refuses, rejects its promise when its turn comes. The next request then goes on.
+每个调用都会返回一个在场景结束时解析的承诺。 当一条线加入剪辑时，两个承诺一起解决。 队列没有长度限制，没有任何东西掉落。 声音未加载或解码的请求，或其线路 `planScene` 拒绝时，在轮到它时拒绝其承诺。 然后下一个请求继续。
 
-After a line, the layer stays at its rest until a loop frame can switch off within the jump line. Body cells load when first drawn. Each frame draws the body cell, then the sprite using the cell anchor times the sprite map as a canvas transform, then the keep image. These are plain source-over draws. Sprite colour is already matched in the pack, so live drawing does no colour step.
+在一条线之后，该层保持静止，直到一个循环帧可以在跳线内关闭。 首次绘制时身体细胞负载。 每帧绘制身体单元格，然后使用单元格锚定时间作为画布变换的精灵地图，然后是保持图像。 这些是简单的源头抽奖。 精灵颜色已经在包装中匹配，因此实时绘图不会进行颜色步骤。
 
 ## `face-bake`
 
-`face-bake` loads the pack and checks its digests. It decodes the voice to mono 48 kHz with ffmpeg. It adds `--lead` and `--tail` silence after the mono fold, so a stereo voice cannot delay one channel alone. Through the package's `face_plan.mjs`, node runs the pack's own `mouthTrack` and `planScene`. The bake lays each frame as the live page does.
+`face-bake` 加载包并检查其摘要。 它使用 FFmpeg 将语音解码为 48 kHz 的单声道。 它在单声道折叠后添加了`--lead`和`--tail`静音，因此立体声不能单独延迟一个通道。 通过包的 `face_plan.mjs`，Node 运行包自己的 `mouthTrack` 和 `planScene`。 烘焙像实时页面一样放置每一帧。
 
-With `--play`, the sound track contains the clip's own sound for its `own_mouth` span, then silence while the line waits, then the padded voice.
+带 `--play` 的音轨包含了剪辑自身的 `own_mouth` 跨度的声音，然后在线路等待时静音，然后是填充的声音。
 
-| File | What |
+| 文件 | |
 |---|---|
-| `frames/frame-NNNNN.png` | RGBA frames at the pack's size. |
-| `voice-baked.wav` | Whole sound track, mono 48 kHz, as long as the frames. |
-| `voice-padded.wav` | Voice with lead and tail silence. |
-| `bake.json` | Per frame body, cell, face frame, layer state, level, pixels changed outside the weight, and composite, body, and layer steps. It also records set, rest, `own_mouth_frames`, `line_start`, `wait_frames`, levels, `over_line`, `over_sum`, `held`, and verdict. |
-| `baked.mp4` | Frames over the matte with sound, when `--video` is set. |
-| `beside.mp4` | Supplied frames on the left and bake on the right, with bake sound, when `--beside` is set. |
+| `frames/frame-NNNNN.png` | RGBA 帧大小。 |
+| `voice-baked.wav` | 全音轨，单声道 48 kHz，只要帧。 |
+| `voice-padded.wav` | 语音带引线和尾部静音。 |
+| `bake.json` | 每帧体、细胞、面框、层状态、层次、像素外变化， 以及复合、身体和层的步骤。 它还记录集合、REST、`own_mouth_frames`、`line_start`、`wait_frames`、电平、`over_line`、`over_sum`、 `held` 和判决。 |
+| `baked.mp4` | 在带声音的哑光上，当 `--video` 为 设置。 |
+| `beside.mp4` | 左侧提供帧并在右侧烘烤，带烘烤声音，当 设置 `--beside`。 |
 
-Steps are read on the face around the mouth in reference coordinates. A composite step over 1.4 times the largest of the body's own step, the layer's own step, and the body's median step is `over_line`. Body and layer motion in one frame can add up even when each is within the line. A frame that is `over_line` and also exceeds the sum of the body and layer steps is `over_sum`.
+在参考坐标中，在嘴周围的面上读取步骤。 一个复合步骤超过 1.4 是身体自身最大的一步，是层自己的步骤，身体的中值步骤是 `over_line`。 即使每个帧中的身体和层次运动也可以加起来。 一个是`over_line`的帧，也超过了主体和层步的总和是`over_sum`。
 
-The body is also read for a picture shown again: a frame whose body cell shows the picture of the frame before, so the body stands still for a frame mid-motion. Two cells are one picture by `held_fill`'s rule ([loop repair](loop-repair.md) section 7), read on the cells as the pack has them. `bake.json` records it as `held`: `frames`, `poses`, the thresholds, and `held_runs` (`start`, `length`, and `body`, the clip and cell of each frame). A run a clip means is recorded with a `why` and a `kind` and not warned of: one longer than three frames (`motion-hold`), the opening or closing pose of a clip played once (cells of one clip that is not the loop, from its first cell or to its last), or cells a body row of the pack lists as `holds` (`from`, `to`, both in, `kind`, `reason`, as a strip's `holds`). Any other run, within a clip, across the loop's wrap, or where a clip comes back to the loop, prints `face-bake: warning: frames A-B show one body picture (…)` with the cells and the poses over the frames. The bake makes no frame: the pack's cells are baked as they are, and the verdict does not change. Make the pack from frames whose held cells are made again (`video-loop --fill-held auto`).
+身体也被读取为再次显示的图片：一个框架，其身体单元格显示之前帧的图片，因此身体静止在运动中。 两个单元是 `held_fill` 的规则（[LOOP REPAIRZ](loop-repair.md) 第 7 节）的图片，在单元格上读取的单元格。 `bake.json` 将其记录为 `held`：`frames`、`poses`、阈值和 `held_runs` （`start`、`length` 和 `body`，每帧的剪辑和单元）。 用 `why` 和 `kind` 记录一个剪辑装置，并且没有警告： 一个长于三帧 (`motion-hold`) 的片段的打开或关闭姿势 (单元格为 1 从第一个单元格到最后一个单元格的剪辑，或单元格中的一个体行列为 `holds` (`from`, `to` `kind`，`reason`，作为条带的`holds`）。 任何其他运行，在一个剪辑中，穿过循环的包裹，或者一个剪辑回到循环的地方，打印 `face-bake: warning: frames A-B show one body picture (…)` 与单元格和姿势在框架上。 烘烤没有框架：包装的细胞按原样烘烤，判决不会改变。 从再次制作保存单元的帧中创建包 (`video-loop --fill-held auto`)。
 
-If the planner finds no suitable frame within the body clip and one round of the loop, `face-bake` stops and names the reason. The bake is refused with exit code 1 and verdict `refused` if any frame is `over_sum` or if any pixel outside the layer's weight changes. The frames are still written for inspection.
+如果计划者在身体夹和一圈环中没有找到合适的框架， `face-bake` 停止并命名原因。 烘焙被拒绝使用退出代码 1 和判决 `refused` 如果有任何帧 `over_sum` 或者如果层的权重以外的任何像素发生变化。 框架仍被书写以供检查。
 
-## What it takes from sprite-gen
+<a name="what-it-takes-from-sprite-gen"></a>
+## 精灵生成的功能
 
-| Part | Taken from | Why / owner |
+| 零件 | 取自 | 为什么/所有者 |
 |---|---|---|
-| Keyed clip frames | `sprite-gen video-frames` | The request uses its `keyed/` folders. |
-| Clip frame laid on the reference at another size | `util.resample.resize_cell` | Cell resampling owned by `docs/video-pipeline.md`, "Cells". |
-| Sprite mapped onto a body frame | `util.resample.transform_cell`, after one `resize_cell` when laid smaller than 0.9 | Cell transform owned by `docs/video-pipeline.md`, "Cells". |
-| Anchor place match | `video.auto_motion._match_costs` and `_best` on `video.motion_anchor._features` | Same masked normalised cross-correlation and nearest-offset tie rule as the `video-loop` motion anchor. |
-| Frame steps | `video.loop._small_features` | Loop analysis features. |
-| Jump line | `video.stop.SEAM_MAX` | Stop and loop jump line, 1.4. |
-| Mask growth and pieces | `video.parts._dilate`, `_erode`, and `_pieces` | Tail mask morphology. |
-| Packaged JS player and digests | New code here | One rule in JS, copied into the pack. |
-| JS run from Python | node, as in the breathe JS mirror test | Runs the pack's player for a bake. |
-| Similarity anchor with size and tilt | New code here | The engine has no size and tilt reading. |
-| Mouth reading and expression sets | New code here | The engine has no mouth reading. |
-| Hand keep | New code here | The engine has no hand over face reading. |
-| Flap and pick | New player rules here | Moves the rules into the player. |
+| 键控剪辑帧 | `sprite-gen video-frames` | `keyed/` 文件夹。 |
+| 夹在另一个尺寸的参考上 | `util.resample.resize_cell` | 小区重采样 `docs/video-pipeline.md`，“细胞”。 |
+| 精灵映射到车身帧 | `util.resample.transform_cell` `resize_cell` 铺设小于 0.9 | 小区变换 归 `docs/video-pipeline.md` 拥有，“小区”。 |
+| 锚点匹配 | `video.auto_motion._match_costs` 和 `_best` `video.motion_anchor._features` | 与 `video-loop` 运动锚点相同的掩蔽归一化互相关和最近偏移连接规则。 |
+| 帧步长 | `video.loop._small_features` | 环路分析功能。 |
+| 跳线 | `video.stop.SEAM_MAX` | 跳线， 1.4。 |
+| 屏蔽生长及片 | `video.parts._dilate`、`_erode` `_pieces` | 尾罩形态。 |
+| 打包的js播放器和消化| 新代码 | 在js中的一规则，复制到 包。 |
+| js 从python |节点运行，如breathe JS镜像测试|运行包的 烘焙的播放器。 |
+| 与尺寸和倾斜的相似度锚 | 新代码 | 发动机没有尺寸和倾斜读数。 |
+| 嘴读和表达式设置 | 新代码 | 引擎没有嘴读。 |
+| 手保持 | 新代码 | 引擎没有手翻脸读取。 |
+| 襟翼和pick | 新玩家规则 这里 | 将规则移动到玩家中。 |
 
-## Limits
+<a name="limits"></a>
+## 限制
 
-A three-quarter head turn is not a similarity transform. The anchor reads it as well as a similarity can. `report.json` gives the band residual; a large residual means visible seams.
+四分之三的头转不是相似性变换。 锚点读取它以及相似性可以。 `report.json` 给出带残差； 大残差意味着可见的接缝。
 
-A hand is kept only where the frame draws its outline. A finger without a line separating it from the cheek becomes part of the face skin and is covered by the layer.
+只在框架绘制轮廓的地方保持手。 没有一条线的手指将它与脸颊分开，成为脸部皮肤的一部分，并被层覆盖。
 
-There is no transition yet from a smile back to neutral. After a line in the smile set, the layer rests smiling until a loop frame is within the jump line of that rest. A neutral loop may never reach that condition.
+从微笑到中立还没有过渡。 在微笑集合中的一行之后，该图层会微笑着，直到一个循环框架位于该休息的跳线内。 中性环可能永远不会达到该条件。
 
-Body cells are carried at the reference size.
+体细胞以参考尺寸携带。

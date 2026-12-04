@@ -1,55 +1,59 @@
-# States & Frame Counts — sprite-gen reference
+<a name="states--frame-counts--sprite-gen-reference"></a>
+# 状态和帧计数 — sprite-gen 参考
 
-> Owns: Which states to request and how many frames each · Index: [docs/README.md](README.md)
+> 拥有：请求哪些状态以及每个帧的数量 · 索引： [docs/README.md](README.md)
 
-> `SKILL.md` 허브에서 분리한 시나리오 상세. 요청할 상태(state) 목록과 프레임 수를 정할 때 이 문서를 따른다.
+> `SKILL.md` 场景详细信息与集线器分离。 在确定要请求的列表和帧数时，请遵循此文档。
 
-## Video Path State Defaults
+<a name="video-path-state-defaults"></a>
+## 视频路径状态默认
 
-Video path defaults apply strictly to the video path, independent of component-row simple states. Mode `once` executes a single action transitioning from an initial pose to a stable final pose, skipping return motion, with no seam gate or wrap correction. Mode `one-shot` executes a `rest -> action -> rest` cycle requiring seam closure.
+视频路径默认值 视频路径，独立于分量行的简单状态。 模式 `once` 执行从初始姿势转换为稳定的最终姿势的单个动作，跳过返回运动，没有接缝门或包裹校正。 模式 `one-shot` 执行需要接缝闭合的 `rest -> action -> rest` 循环。
 
-Six states automatically select `once` across `sprite-gen video-prompt`, `sprite-gen video-set`, and `sprite-gen video-loop --cycle auto`. Defaults for `idle`, `walk`, `run`, `jump`, and `attack` remain unchanged. Cyclic states (`idle`, `walk`, `run`, `talk`, `blink`, `breathe`) reject explicit `--cycle once`, but overrides allow `jump`, `attack`, or custom actions.
+六个州自动选择 `once` 横过 `sprite-gen video-prompt`, `sprite-gen video-set`, 和 `sprite-gen video-loop --cycle auto`。 默认为 `idle`, `walk`, `run`, `jump`, 和 `attack` 保持不变。 循环状态（`idle`, `walk`, `run`, `talk`, `blink`, `breathe`) 拒绝明确 `--cycle once`，但覆盖允许 `jump`, `attack`，或自定义操作。
 
-These defaults are presets. `--play loop|once-return|once-hold|lifetime` (`video-set`, `video-prompt`) films a motion in the mode the request names — a named state, or a word of your own described with `--motion` (a punch, typing at a desk, a block) — and the end-frame pin, the prompt's ending, the cut and the strip's `loop` follow it. The six states below play once-hold only, `effect` lifetime only, and the cyclic states loop only. See [play modes](video-pipeline.md#play-modes).
+这些默认值是预设。 `--play loop|once-return|once-hold|lifetime` (`video-set`, `video-prompt`) 以 `--motion` 描述的模式拍摄请求名称 — 命名状态或您自己的单词 在桌子上，一个块） - 端框引脚、提示的结尾、切割和条带的 `loop` 跟随它。 以下六个状态仅使用一次保持、`effect` 寿命和循环状态仅循环。 请参阅 [PLAY 模式 ](video-pipeline.md#play-modes)。
 
-Motion prompts request a 0.4 s hold. Anatomy is preserved across body plans (`quadruped`, `legless`). Headroom requires symmetric side margins for `death` and `hurt_hold`, overhead room for `cast` and `transform`, and descent room for `land`; border contact is refused. Candidate end pose geometry requires median end-window height <= 80% of initial height for `death` and `fall`, while the other four require changed geometry (conservative geometric screen; inspect semantic pose visually). A motion of your own played once-hold, or any other state cut `--cycle once`, is screened by its drawing instead, so a pose that changes inside an unchanged body outline counts and the first drawing come back does not ([terminal gate](video-pipeline.md#video-processing-pipeline-and-terminal-gate)). Root displacement metadata is omitted. See [video-pipeline.md](video-pipeline.md) for gate and metadata details.
+动议提示请求 0.4 持有。 解剖学在身体计划中保留（`quadruped`, `legless`)。 空间需要对称的侧边距 `death` 和 `hurt_hold`, 架空空间 `cast` 和 `transform`，和下降空间 `land`; 边境接触被拒绝。 候选末端姿势几何要求中值端窗口高度 <= 初始高度的 80% `death` 和 `fall`，而其他四个需要改变几何图形（保守几何屏幕；视觉上检查语义姿势）。 您自己玩过的一次性动作，或任何其他状态削减 `--cycle once`，用它的绘图筛选，所以在一个不变的身体轮廓中改变的姿势计数，第一幅画回来的姿势没有（[终端门](video-pipeline.md#video-processing-pipeline-and-terminal-gate))。 根置换元数据被省略。 看 [video-pipeline.md](video-pipeline.md) 用于门和元数据详细信息。
 
-| State | End Pose |
+| 状态 | 结束姿势 |
 |---|---|
-| `death` | lying prone on ground |
-| `fall` | grounded resting pose after downward drop |
-| `land` | low crouch after descent |
-| `cast` | raised implement or forward body in casting pose with no effects |
-| `hurt_hold` | held recoil |
-| `transform` | final changed form |
+| `death` | 俯卧在地上 |
+| `fall` | 接地静止姿势 下跌 |
+| `land` | 低 蹲伏后的蹲伏 |
+| `cast` | 凸起机身或正体在铸造姿势中无效 |
+| `hurt_hold` | HELD RECOIL |
+| `transform` | 最终变更表格 |
 
-## Simple MVP Scope
+<a name="simple-mvp-scope"></a>
+## 简单 MVP 范围
 
-The default user promise is deliberately simple:
+默认用户 Promise 是故意简单的：
 
-> A Codex user installs this skill, provides a character/base image and one or more simple actions, then receives a sprite sheet, GIF preview, and QA notes.
+> A Codex 用户安装此技能，提供 character/base 图像和一个或多个简单操作，然后接收精灵表、GIF 预览和 QA 注释。
 
-Do not frame the default path as game-ready humanoid locomotion. The current Codex/image-gen path is good at short readable pose changes, identity-preserving rows, chroma cleanup, atlas composition, and QA. It is not yet reliable enough to promise precise cyclic locomotion for humanoids.
+不将默认路径构图为游戏就绪的人形运动。 当前的 Codex/image-gen 路径擅长短可读的姿态变化、身份保留行、色度清理、图谱组成和 QA。 它还不够可靠，无法为类人生物提供精确的循环运动。
 
 Default/simple states:
 
-- `idle` — stable default. Use 4 frames, loop true.
-- `jump` — stable default as a short non-loop action. Use 4 frames, loop false.
-- `attack` — stable default as a short non-loop action. Use 4 frames, loop false.
-- `wave` — simple gesture, but only stable as non-loop unless the row includes a return-to-idle frame. Use 4 frames, loop false by default; use 5 frames only when the final frame intentionally returns near frame 1.
-- `talk`, `blink`, `bounce`, `hurt`, `celebrate`, `magic_cast` — allowed simple candidates, but still require motion QA before pass.
+- `idle` — 稳定默认。 使用 4 帧，循环 true。
+- `jump` — 作为短非循环动作的稳定默认值。 使用 4 帧，循环 false。
+- `attack` — 作为短非循环动作的稳定默认值。 使用 4 帧，循环 false。
+- `wave` — 简单的手势，但仅作为非循环稳定，除非该行包含返回空闲帧。 使用4帧，默认循环false； 仅当最终帧有意返回第 1 帧时才使用 5 帧。
+- `talk`、`blink`、`bounce`、`hurt`、`celebrate`、 `magic_cast` — 允许简单的候选，但在通过之前仍然需要 Motion QA。
 
-Experimental states:
+实验状态：
 
-- `walk`, `run`, `frontwalk`, `45_frontwalk`, and other cyclic locomotion.
-- Directional cycles that require exact foot-contact alternation or phase symmetry.
-- Any state where the user needs game-ready locomotion rather than a readable preview animation.
+- `walk`、`run`、`frontwalk`、`45_frontwalk`等 循环运动。
+- 需要精确的足部接触交替或相位对称的方向循环。
+- 用户需要游戏就绪运动而不是可读预览动画的任何状态。
 
-For experimental states, report them as experimental in `qa-notes.md` unless motion QA passes. Never silently promote a weak walk/run row to the same status as simple MVP output.
+对于实验状态，除非运动 Qa 通过，否则将它们报告为 `qa-notes.md` 中的实验。 切勿默默地将弱 walk/run 行提升为与简单 MVP 输出相同的状态。
 
-## Quick Path For Simple Animations
+<a name="quick-path-for-simple-animations"></a>
+## 简单动画的快速路径
 
-When the user asks for "simple sprite animation", prefer this request shape unless they specify otherwise:
+当用户要求“简单精灵动画”时，更喜欢这个请求形状，除非他们另有指定：
 
 ```json
 {
@@ -61,34 +65,36 @@ When the user asks for "simple sprite animation", prefer this request shape unle
 }
 ```
 
-Add `wave` only as a non-loop gesture by default:
+add `wave` 默认情况下，仅作为非循环手势：
 
 ```json
 "wave": { "frames": 4, "fps": 6, "loop": false, "action": "friendly hand wave gesture; arm changes clearly while feet stay planted" }
 ```
 
-Simple MVP pass requires:
+简单 MVP 通行证要求：
 
-- automated extraction and atlas reports pass
-- `qa/<state>.gif` reads as the requested simple action
-- loop seam passes for looped states
-- non-loop states have clear start/middle/end pose progression
-- `qa-notes.md` records `pass`, `best-effort`, or `experimental` per state
+- 自动提取和 Atlas 报告通过
+- `qa/<state>.gif` 按要求读取 简单动作
+- 环路缝通用于循环状态
+- 非循环状态有清晰的 start/middle/end 姿势 进展
+- `qa-notes.md` 记录 `pass`、`best-effort` 或 `experimental` 每个状态
 
-## Frame Count Guidance
+<a name="frame-count-guidance"></a>
+## 帧数指南
 
-Keep default simple actions short. More frames do not automatically create smoother animation in the current component-row image generation path:
+保持默认简单操作简短。 更多帧不会在当前分量行图像生成路径中自动创建更流畅的动画：
 
-- `4` frames is the default stable range for simple actions.
-- `5` frames is acceptable when a non-loop gesture needs a return-to-idle pose.
-- `6` frames is the conservative upper edge for simple humanoid one-shot defaults.
-- `8` frames is hatch-pet-style advanced territory, not forbidden. Use it for compact mascots, locomotion rows, or explicit experiments only when extraction/motion QA passes.
-- `9` and `12` frames are **not** default simple settings. In validation runs, they increased duplicate bodies, empty/sparse frames, slot collapse, and extraction failure before adding useful in-betweens.
+- `4` 帧是简单动作的默认稳定范围。
+- `5` 非循环手势需要返回到空闲姿势时，可以接受帧。
+- `6` 框架是简单的人形一击默认值的保守上边缘。
+- `8` 框架是孵化宠物式的先进领域，不禁止。 仅当 extraction/motion QA 通过时，将其用于紧凑的吉祥物、运动行或显式实验。
+- `9` 和 `12` 帧是 **NOT** 默认简单设置。 在验证运行中，他们在添加有用的中间体之前增加了重复主体、empty/sparse 帧、槽折叠和提取失败。
 
-If a user asks for 9 or 12 frames, run it as an explicit experiment and report `duplicate-heavy`, `blur/merge`, or `extract-fail` honestly instead of treating it as a normal pass.
+如果用户要求 9 或 12 帧，则将其作为显式实验运行，并诚实地报告 `duplicate-heavy`、`blur/merge` 或 `extract-fail` 将其视为正常通行证。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [`../SKILL.md`](../SKILL.md) — canonical behavior contract
-- [`directional-anchor-workflow.md`](directional-anchor-workflow.md) — 방향성/45도/locomotion 상태의 앵커 체인
-- [`qa-motion.md`](qa-motion.md) — motion continuity 판정 기준
+- [`../SKILL.md`](../SKILL.md) — 规范行为契约
+- [`directional-anchor-workflow.md`](directional-anchor-workflow.md) — 방향성/45도/locomotion 状态的锚链
+- [`qa-motion.md`](qa-motion.md) - 运动连续性判断标准

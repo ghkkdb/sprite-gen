@@ -1,29 +1,30 @@
-# `sprite-gen logo` — typography from a mood image
+<a name="sprite-gen-logo--typography-from-a-mood-image"></a>
+# `sprite-gen logo` — 来自情绪图像的排版
 
-> Owns: `sprite-gen logo`: a title logo, wordmark or title lettering drawn by the model inside the picture it belongs to, then lifted out of it as a transparent PNG — the three steps, the files and the report, the text check and its refusals, the key choice, the logo matte and its known limit · Index: [docs/README.md](README.md)
+> 拥有：`sprite-gen logo`：由模型中的模型绘制的标题徽标、字标或标题字体 然后将其作为透明的PNG——三个步骤，文件和报告，文本检查及其拒绝，关键选择，徽标哑光及其已知的限制·索引： [docs/README.md](README.md)
 
-Lettering asked for on its own comes back as a font with an effect laid over it. Asked
-for inside the picture it belongs to — a game's title screen, a poster — the model draws it
-as part of that world: its letterforms, materials and light come from the scene. So a logo
-is made in three steps:
+自己要求的字体作为一种字体而回归。 向
+询问它所属的图片内部——游戏的标题屏幕、海报——该模型将其绘制为该世界的一部分
+：其字体、材料和光线来自场景。 所以一个logo
+分三个步骤制作：
 
-1. **mood**: a title screen (16:9) or poster (2:3) in the brief's style with the title
-   lettered in it. The text check reads it back (a misreading is read once more); a title
-   the model dropped or misspelt is refused here, before the next image is bought. The
-   check also returns the box round the title, on which `--chroma-key auto` picks the key
-   ([Which key](#which-key)); a title with both keys' hues among its colours is refused
-   there, before the lettering is bought.
-2. **lettering**: that picture attached as the reference of an image edit that asks for
-   only its lettering, with the same letterforms, materials, colours, outlines, glows and
-   effects, on a flat chroma key.
-3. **matte**: the key removed by the logo matte (soft glows and partial alpha kept, no key
-   hue left), trimmed to the lettering with a 2 px margin. A logo see-through inside its
-   letters, past the reach of its own glow, is refused here, before its text is read
-   ([See-through inside the letters](#see-through-inside-the-letters)). The logo's text is
-   read again on a plain backdrop; letters that differ from the text asked are refused.
+1. **MOOD**：标题屏幕（16:9）或海报 (2:3) 在简报的风格中，标题为
+   。 文本检查将其读回（再次读取误读）； 标题
+   在购买下一张图片之前，该模型掉落或拼错了。
+   check 还返回标题，`--chroma-key auto` 选取密钥
+   ([whichwhich) key](#which-key)）； 在购买字体之前，在其颜色中包含两个键的色调的标题在那里被拒绝
+   。
+2. **lettering**：作为图像编辑的参考图片编辑的图片编辑，要求
+   仅其字体，相同的字母， 材料、颜色、轮廓、发光和
+   效果，在平坦的色键上。
+3. **MATTE**: 由徽标哑光移除的钥匙（保留了柔和的光泽和部分阿尔法，没有键
+   色调），修剪到 带有 2 px 边距的刻字。 在其
+   字母内的一个标志，超出它自己的光芒范围，在这里被拒绝，在它的文本被读取
+   之前（[SEE-THROW） 字母](#see-through-inside-the-letters))。 徽标的文本是
+   在普通背景下再次阅读； 与所要求的文本不同的信件被拒绝。
 
-Nothing in this path draws a font. A step that cannot be done fails and says why; it is
-never replaced by rendered text or by another provider.
+此路径中没有绘制字体。 一个无法完成的步骤失败并说明了为什么； 它是
+永远不会被渲染文本或其他提供商替换。
 
 ```bash
 sprite-gen logo --provider codex --text "STARFALL" --style "painted fantasy" --out-dir logo/
@@ -33,291 +34,294 @@ sprite-gen logo --provider codex --text "STARFALL" --mood title-screen.png --out
 sprite-gen logo --provider codex --text "STARFALL" --lettering logo/lettering.png --out-dir logo/  # cut again, nothing generated
 ```
 
-| Option | Meaning |
+| 选项 | 含义 |
 |---|---|
-| `--text` | the title the logo spells; empty is refused before anything is bought |
-| `--subtitle` | an optional short line, lettered smaller with the title and checked with it |
-| `--style`, `--scene` | style words, and what the mood image shows besides the title |
-| `--composition` | `title-screen` (16:9, default) or `poster` (2:3); `--aspect-ratio` overrides the ratio (codex ignores ratios: the prompt says it) |
-| `--language` | the script the lettering is in (`Korean`, `Japanese`, …) |
-| `--mood PATH` | start from a picture with the title already in it (a title screen you have, a candidate you picked): step 1 is not generated, its text is still read |
-| `--lettering PATH` | a lettering image already on a key is cut again (after a matte change, or for a lettering drawn elsewhere): nothing is generated; the logo's text is still read |
-| `--chroma-key` | `auto` (default), `magenta` or `green` — [below](#which-key) |
-| `--provider`, `--model`, `--quality`, `--resolution` | as `gen`, for both images ([gen](gen.md)); the provider also reads both text checks, on its own reading model ([below](#the-text-check)) |
-| `--out-dir`, `--report` | where the files go; the report defaults to `<out-dir>/logo.report.json` |
+| `--text` | 徽标拼写的标题； 空前被拒绝 |
+| `--subtitle` | 一个可选的短行，字母较小的标题并检查 用它|
+| `--style`, `--scene` | 风格的词语和心情图片 除标题 |
+| `--composition` | `title-screen`（16:9，默认）或 `poster`（2:3）； `--aspect-ratio` 覆盖比率（法典忽略比率：提示说它） |
+| `--language` | 字样在 (`Korean`, `Japanese`, …) |
+| `--mood PATH` | 从已有标题的图片开始（您有一个标题屏幕，您选择的候选人）：步骤1未生成，其文本仍在读取 |
+| `--lettering PATH` | 键上已有的刻字图像再次被切割（在发生哑光更改后，或为 在别处绘制的字母）：没有生成任何东西； 徽标的文字仍为|
+| `--chroma-key` | `auto` （默认），`magenta` 或 `green` — [BELOW](#which-key) |
+| `--provider`, `--model`, `--quality`, `--resolution` | 作为 `gen`，对于两个图像（[GEN](gen.md)）； 提供商还在自己的读取模型上读取两个文本检查([BOLOW](#the-text-check)) |
+| `--out-dir`，`--report` | 文件去哪里； 报告默认为 `<out-dir>/logo.report.json` |
 
 ## Files
 
-| File | What it is |
+| 文件 | 什么是 |
 |---|---|
-| `mood.png` | step 1: the picture with the title in it (or a copy of `--mood`) |
-| `lettering.png` | step 2: the lettering alone on the key, as the model drew it |
-| `logo.png` | step 3: the transparent logo, trimmed; written only when its text reads as asked (or could not be checked, below) |
-| `logo.rejected.png` | the cut of a logo whose text did not read as asked, or that is see-through inside its letters, kept aside for a look |
-| `logo.preview.png` | the logo on a dark and on a light backdrop, side by side: where a halo or a hard edge would show |
-| `logo.report.json` | the report |
+| `mood.png` | 第1步：其中有标题的图片（或`--mood`的副本） |
+| `lettering.png` | 第2步：在模型上单独刻字，当模型绘制时，|
+| `logo.png` | 第 3 步：透明徽标，修剪； 仅在其文本按要求（或无法检查，以下）读取时编写 |
+| `logo.rejected.png` | 切割 一个文字没有按要求阅读，或者是在字母中的透明的徽标，保留一旁看 |
+| `logo.preview.png` | 黑暗和浅色背景上的徽标并排：光晕或硬边将显示 |
+| `logo.report.json` | 报告 |
 
-A run still removes an earlier run's `lettering.png` and `logo*.png` from its folder
-first, so a file there is always this run's. A `--lettering` given as the folder's own
-`lettering.png` (cut again in place) is kept, and `--mood` may be the folder's own
-`mood.png`. An input given as any other file the run removes or writes, or as the report,
-is refused before anything is made
+运行会先移除输出目录中此前生成的 `lettering.png` 和 `logo*.png`，确保生成产物属于本次任务。若 `--lettering` 指向该目录自身的 `lettering.png`，则保留这张输入图并再次抠取。 `--mood` 也可以指向同目录的 `mood.png`。其他可能被运行删除或改写的文件，以及报告文件，若被指定为输入，程序会在处理前拒绝
 ([run-contract.md §2-b-3](run-contract.md#2-b-3-a-run-never-writes-over-moves-or-deletes-its-inputs)).
-The run's working folder is a new one of its own (`.logo-work.<pid>-<random>`); a
-`.logo-work` folder already there is never touched.
+运行的工作文件夹是它自己的新文件 (`.logo-work.<pid>-<random>`)；
+`.logo-work` 文件夹已经有从未触摸过。
 
-## The report
+<a name="the-report"></a>
+## 报告
 
-`kind: sprite-gen-logo-report`, with `status`: `ok`; `unverified` (the logo was made but
-its text could not be checked); `refused` (with `refused_at`: `mood-check`, `key`, `matte`
-or `logo-check`, and `reason`); `failed` (a step failed: a provider refusal, a timeout).
+`kind: sprite-gen-logo-report`，带`status`：`ok`； `unverified`（徽标已制作，但
+无法检查其文本）； `refused`（带`refused_at`：`mood-check`、`key`、`matte`
+或 `logo-check`和`reason`）； `failed`（一个步骤失败：提供者拒绝，超时）。
 Then:
 
-- `steps.mood` (`source`: `generated`, `given` or `none`; the prompt sent), `steps.key`
-  (`key`, `source`, `region` and both keys' `scores`: [Which key](#which-key)),
-  `steps.lettering` (the prompt, the reference, `raw_alpha`), `steps.matte` (the matte's own
-  numbers, below) and `steps.trim` (`bbox` in the lettering image, sizes, `pad_px`);
-- `logo`: `size`, `alpha` (`opaque_pct`, `partial_pct`, `empty_pct` of the trimmed logo and
-  `visible_opaque_share`), `key_hue_left` (visible pixels whose colour still carries the
-  key's hue; 0 is the aim) and `see_through_inside` (`px`, `pct_of_visible`,
+- `steps.mood`（`source`：`generated`，`given`或`none`；提示发送）， `steps.key`
+  （`key`、`source`、`region`和两个键的`scores`： [ key](#which-key)，
+  `steps.lettering`（提示，参考，`raw_alpha`）， `steps.matte`（哑光的自己的
+  编号，下面）和 `steps.trim`（字体图像中的 `bbox`，大小， `pad_px`);
+- `logo`：`size`，`alpha`（`opaque_pct`，`partial_pct`， `empty_pct` 修剪徽标和
+  `visible_opaque_share`), `key_hue_left` （颜色仍然带有
+  键的色调的可见像素; 0 是目标）和 `see_through_inside` (`px`, `pct_of_visible`,
   `glow_reach_px`, `max_pct` and `wide`:
-  [See-through inside the letters](#see-through-inside-the-letters));
-- `text_check.mood` and `text_check.logo` (below);
-- `calls`: every call in order — `mood`, `mood-check`, `lettering`, `logo-check`, a check's
-  call once for each reading it took, with its `reading` (1, 2) and the `effort` it was read
-  at (`null` where the provider names none) — with its provider, model, `auth_source`,
-  `transport`, `elapsed_seconds` for the images, and `route`:
-  `subscription` (a codex ChatGPT login, a Grok login) or `per-call` (a codex API-key login,
-  `XAI_API_KEY`, `OPENAI_API_KEY`; each said on stderr before its request leaves, as every
-  metered call in sprite-gen is);
+  [透视 字母](#see-through-inside-the-letters))；
+- `text_check.mood` 和 `text_check.logo`（下）；
+- `calls`：按顺序排序 — `mood`、`mood-check`、`lettering`、`logo-check`、A Check 的
+  每次读取一次调用一次，使用 `reading` (1, 2) 和 `effort` 读取
+  （`null` 其中提供者命名为无） — 与其提供商 Model、`auth_source`、
+  `transport`、`elapsed_seconds` 图像，以及 `route`：
+  `subscription`（AcodeX chatgpt登录，grok登录）或`per-call`（codex api-key登录，
+  `XAI_API_KEY`, `OPENAI_API_KEY`; 每个在请求离开之前都说在 stderr 上，因为 sprite-gen 中的每个
+  计量调用是）；
 - `warnings`.
 
-## The text check
+<a name="the-text-check"></a>
+## 文本检查
 
-The provider that drew the images reads them back through the same vision call the facing
-check uses (`inspect_image`; codex `exec` read-only and ephemeral, or the xAI or OpenAI
-Responses API on the same credential). It is asked to return the lines of text as spelled,
-without being told what they should say. Both checks compare by one rule
-(`logo.normalize`), what the text spells:
+绘制图像的提供者通过相同的视觉调用读取它们 面向
+检查使用（`inspect_image`；代码 `exec` 只读和临时，或同一凭证上的 XAI 或 OpenAI
+响应 API）。 它被要求以拼写方式返回文本行，
+而不被告知他们应该说什么。 两张支票比较一规则
+（`logo.normalize`），文本拼写的内容：
 
-- **kept** — every letter and digit, and every mark written on one: an accent, a vowel
-  sign, a virama, a nukta, a tone mark, a voiced mark. `किला` read as `कला` (the vowel sign
-  `ि` gone) is a mismatch, and so is `Café` read as `CAFE`. An accent counts on a capital
-  too: for lettering in capitals that go without their accents (as Greek capitals do), give
-  the title that way. Hangul is compared by its syllables, so `별` written as jamo is `별`;
-- **folded away** — case, compatibility forms (full-width letters, ligatures, `Ⅳ` and
-  `IV`), the characters drawn as nothing (joiners, variation selectors), enclosing marks (a
-  keycap), and spaces, punctuation and symbols, with any mark written on them. So `Hero's
-  Quest` matches `HERO’S QUEST!` and `I O N` matches `ION`.
+- **KEPT** — 每个字母和数字，以及写在一个上的每一个标记：一个口音，一个元音
+  ，一个 virama，a nukta，一个音标，一个有声的标记。 `किला` 读作 `कला`（元音符号
+  `ि` 不匹配），`Café` `CAFE`。 口音也算在首都
+  上：对于没有口音的大写字母（就像希腊首都所做的那样），给
+  赋予标题。 Hangul 是通过其音节比较的，因此写成 Jamo 的 `별` 是 `별`；
+- ** 折叠式 AWE** — 案例、兼容性表单（全宽字母、连字、`Ⅳ` 和
+  `IV`），字符作为无（连接器，变体选择器），封闭标记（A
+  键帽），以及空格、标点符号和符号，上面写着任何标记。 所以`英雄的
+  quest` matches `hero的任务！` and `i o n` matches `ion`。
 
-The subtitle may be read before or after the title. The verdict is one of:
+字幕可以在标题之前或之后阅读。 判决是：
 
-| Verdict | At the mood image | At the logo |
+|判定|在心情图像|上的标志 |
 |---|---|---|
-| `match` | go on to the lettering | publish `logo.png`, `status: ok` |
-| `mismatch`, `no-text` | refused: the lettering is not bought | refused: the cut is kept as `logo.rejected.png` |
-| `unverified` (the call failed, or its answer was not the JSON asked for) | a warning; go on | `logo.png` is published with `status: unverified` and a warning: look at the preview |
+| `match` | 继续刻字 | 发布 `logo.png`， `status: ok` |
+| `mismatch`, `no-text` | 拒绝：字体不买 | 拒绝：切割保持为 `logo.rejected.png` |
+| `unverified` （调用失败，或者它的答案不是 JSON 要求的） | 一个警告； Go on | `logo.png` 与 `status: unverified` 一起发布并警告：查看预览 |
 
-A model that reads stylised lettering can misread it, and the same picture read twice can
-come back two ways. So a reading that would refuse (`mismatch`, `no-text`) is read once
-more, up to `logo.MAX_READS` (2) readings: one that spells the text passes, and only when
-every reading differs is the image refused. Both checks decide by this one rule
-(`logo.read_text`). A call that fails is not asked again: with nothing read before it the
-check is `unverified`, and a misreading before it stands. Each check in the report keeps
-the deciding reading's verdict and `read`, `max_reads`, and `readings`: every reading in
-order with its number, verdict and what it read (or why it could not). A refusal names
-every reading, so a person can judge, and `--mood` or `--lettering` starts again from the
-files already made.
+一个读取风格化的模型 字母可能会误读，同一张图片读两次可以
+回来两种方式。 所以读书会拒绝（`mismatch`, `no-text`) 读取一次
+更多，达到 `logo.MAX_READS` (2) 读数：一个表示文本通过的读数，并且 只有当
+每次读数不同时，图像才被拒绝。 这两项检查都由这一规则决定
+(`logo.read_text`)。 不会再询问失败的呼叫：之前没有读取任何内容
+检查是 `unverified`，并且在它出现之前进行了误读。 报告中的每一次检查都保留了
+判定读数的判决和 `read`、`max_reads` 和 `readings`：每次读数
+订单及其编号、判决和所读内容（或为什么不能）。 一个拒绝将
+命名为每次读数，这样一个人就可以判断，`--mood`或`--lettering`从已经制作的
+文件中重新开始。
 
-A second reading can only pass a picture whose letters are wrong if the reader writes a
-stroke that is not drawn: it is never told what the text should say. Measured on a
-synthetic pixel title drawn one stroke short (쿠 drawn as 구, the middle bar of ㅋ left
-out), the codex reader below read that syllable as 구 in 10 readings of 10 and never as
-쿠, so neither one reading nor a check of two (0 of 5) could pass it.
+如果读者写了一个未绘制的
+笔画，第二次阅读只能传递字母错误的图片：永远不会告诉文本应该说什么。 在
+合成像素标题绘制的一笔短
+输出），下面的法典阅读器在 10 个 10 个读数中读到该音节，而不是
+KU，所以无论是一读还是一对二（5）的支票都无法通过。
 
-On codex the text checks read on `gpt-6-sol` at `high` reasoning effort, named on each call
-over the login's own `config.toml` (`facing_vision.CODEX_READ_MODEL` and
-`CODEX_READ_EFFORT`). A check is a gate, and its verdict should not change with the machine
-it runs on: left to each login's config, the same picture could be read on another model
-and effort on each machine, and the report could not say which. These are the model and
-effort the measurement above ran on. The report names the model and effort of every
-reading. `--model` names the images' model only (on codex, the driver of the drawing,
-[gen](gen.md#the-codex-driver-model)); the facing check reads on the same model and effort.
-The xAI and OpenAI checks read on their own fixed models, as the facing check does.
+上测量的文本检查在 `gpt-6-sol` 上读取的文本检查 `high` 推理工作，在每次调用
+上命名 `config.toml`（`facing_vision.CODEX_READ_MODEL` 和
+`CODEX_READ_EFFORT`）。 检查是一个门，并且它的判决不应该随它运行的机器
+改变：向左到每个登录的配置，可以在每个机器上读取相同的图片
+和努力，并且报告不能说 哪个。 这些是上面测量的模型和
+的努力。 该报告命名了每个
+读数的模型和努力。 `--model` 仅命名图像的模型（在 Codex，绘图的驱动程序上，
+[GEN](gen.md#the-codex-driver-model)）； 面对的支票读取相同的模型和努力。
+XAI 和 OpenAI 检查在他们自己的固定模型上读取，就像面对的检查一样。
 
-## Which key
+<a name="which-key"></a>
+## 哪个键
 
-The lettering keeps the mood image's colours, and the matte needs a key no letter is made
-of. The lettering image is drawn on a flat chroma key, magenta or green, and a letter colour
-in the key's own hue is, by its pixels, a mix with the key: the matte cuts it see-through (a
-mint fabric patch in a letter on the green key comes out a pale, half-transparent patch).
-The mood check also returns the box round the title, and `--chroma-key auto` (the default)
-measures inside it (`logo_matte.choose_key`, the whole image when no box came back) the
-share of pixels in each key's hue. "In a key's hue" is `logo_matte.key_hued`: for magenta
-min(R, B) - G, for green G - max(R, B), above 16 levels, or a pale colour whose small cast
-is mostly the key's.
+字体保持情绪图像的颜色，哑光需要一个键 no 字母是
+的。 刻字图像是在平坦的色键上绘制的，洋红色或绿色，在键的自身色调中的字母颜色
+是，按其像素，与键的混合：哑光将其透明地切割（一个
+薄荷面料补丁在绿色钥匙上的一封信中出现了一个苍白的半透明补丁）。
+情绪检查也返回标题中的框，`--chroma-key auto`（默认）
+测量它（`logo_matte.choose_key`，整个图像没有框回来）
+在每个键的色调中共享像素。 “按键色调”是 `logo_matte.key_hued`：用于洋红色
+MIN(R, B) - G，用于绿色 g - max(r, b)，16 级以上，或浅色调的浅色
+主要是关键。
 
-A key whose hue is 5 % or more of the box (`logo_matte.CLASH_HUED_PCT`) is one of the
-title's colours and is not chosen. When the style or scene (`--style`, `--scene`) names a
-colour in a key's hue, 1 % of the box (`logo_matte.NAMED_CLASH_HUED_PCT`) is already
-enough. The words are `logo.KEY_COLOUR_WORDS`: green, mint, lime, emerald, jade and
-chartreuse for green; magenta, fuchsia, pink, purple, violet, plum and orchid for magenta. A
-plural or an -ish or -y ending counts ("pinkish"). Teal, cyan and lavender are not in the
-list: their usual values are in neither key's hue. A word alone never rules a key out: the
-box holds scenery too, so the pixels decide and a word only lowers the share they need.
+色调为 5% 或更多盒子的键 (`logo_matte.CLASH_HUED_PCT`) 是
+标题的颜色之一，未被选择。 当样式或场景 (`--style`, `--scene`) 命名为
+颜色在键的色调中，盒子的 1% (`logo_matte.NAMED_CLASH_HUED_PCT`) 已经足够
+。 字是 `logo.KEY_COLOUR_WORDS`：绿色、薄荷、石灰、翡翠、翡翠和
+黄绿色； 洋红色、紫红色、粉红色、紫色、紫色、李子和兰花。
+复数或 -ish 或 -y 结尾计数（“粉红色”）。 Teal、Cyan 和 Lavender 不在
+列表中：它们通常的值都不在键的色调中。 一个词永远不会排除一个关键：
+盒子也保存风景，所以像素决定，一个词只会降低他们需要的份额。
 
-Between the keys left, the share of pixels in a key's hue (a pink letter on magenta) counts
-hard against it, and every other colour scores how long its mix with the key keeps the
-key's hue, which is how long a glow of that colour keeps its fade
-([the known limit](#known-limit)). A cyan or yellow glow keeps green's hue to about 85 %
-coverage and magenta's to about half; an orange one the other way; a white or cream glow
-keeps either. Magenta wins a tie.
+键之间的按键，按键的色调（洋红色上的粉红色字母）对
+进行硬性计算，以及其他所有颜色与键的混合保持多长时间
+键的色调，即这种颜色的光泽能保持其淡入淡出的时间
+([The Known 限制](#known-limit))。 青色或黄色的光芒将绿色的色调保持在 85% 左右
+覆盖范围，洋红色保持在大约一半； 另一种方式的橙色； 白色或奶油色发光
+保留。 洋红色赢得平局。
 
-When both keys are colours of the title there is no third key: the logo matte and the key
-prompts know magenta and green only. The run is refused at the key step (`status: refused`,
-`refused_at: key`) before the lettering image is bought. The message gives each key's share
-and the brief's words for it, and says: restyle the title without one of the two hues, or
-name the key to lose with `--chroma-key`; `--mood <mood.png>` skips the mood image on the
-next run.
+当两个键都是标题的颜色时，没有第三个键：徽标哑光和键
+提示仅知道洋红色和绿色。 运行在关键步骤被拒绝（`status: refused`、
+`refused_at: key`) 购买刻字图像之前。 该消息给出了每个键的共享
+和简报的字样，并说：重新设计标题，没有两种色调中的一种，或
+命名为 `--chroma-key` 丢失的键； `--mood <mood.png>` 跳过
+下一次运行的情绪图像。
 
-An explicit `--chroma-key magenta` or `green` is kept as before; when that key is one of the
-title's colours, a warning says so: its letters in that hue come out see-through. With
-`--lettering`, `auto` reads the key off the image's border, and no colour check is made
-there. Name the key yourself when you know the lettering better.
+像以前一样保留显式 `--chroma-key magenta` 或 `green`； 当该键是
+标题的颜色之一时，一个警告是这样说的：它的色调中的字母是透明的。 使用
+`--lettering`，`auto` 读取图像边框上的密钥，并且没有进行颜色检查
+。 当您更好地了解字母时，自己命名钥匙。
 
-`steps.key` records `key` (`null` when refused), `source` (`auto`, `explicit`, or `border`
-for `--lettering`), `region` (`lettering-box` or `image`), and for each key under `scores`:
-`hued_pct`, `hold`, `score`, `named` (the brief's words in that key's hue), `clash_at_pct`
-(5 or 1) and `clashes`.
+`steps.key` 记录 `key` (`null` 拒绝时), `source` (`auto`, `explicit`，或`border`
+用于`--lettering`，`region`（`lettering-box`或 `image`），以及`scores`下的每个密钥：
+`hued_pct`，`hold`，`score`， `named`（该键的色调中的简报的话）、`clash_at_pct`
+（5 或 1）和 `clashes`。
 
-## The logo matte
+<a name="the-logo-matte"></a>
+## 标志哑光
 
-`sprite_gen.frames.logo_matte`. The sprite matte behind `cutout` and `extract` ramps
-coverage over a short chroma distance, which suits a sprite's one-pixel edge: on a white
-glow it is opaque half way to white, keeping the pink mix of glow and key (a halo), and cuts
-the last fifth of the fade to nothing (a hard edge). The logo matte instead explains each
-pixel as `alpha × colour + (1 − alpha) × background` and writes the colour with the key's
-share taken out:
+`sprite_gen.frames.logo_matte`。 `cutout` 和 `extract` 背后的精灵哑光在短色度距离内倾斜
+覆盖范围，适合精灵的单像素边缘：在白色
+Glow 它是不透明的白色，保持粉红色的发光和键（一个光环），并切割
+的最后五分之一变为无（硬边）。 徽标哑光将每个
+像素解释为 `alpha × colour + (1 − alpha) × background`，并使用密钥的
+写入颜色：
 
-- the **background** is the key as painted, a quadratic surface fitted to the key's pixels,
-  so a vignette stays background; its noise is measured there. The border band must be at
-  least half key, or the image is refused (`the lettering image's border is not the … key`);
-- a pixel far from the key in chroma and without the key's hue is the lettering's own
-  material: opaque, as drawn — except a rim pixel that is a mix of the key with the colour
-  just inside it, which is a letter's antialiased edge;
-- every other pixel is a mix. Next to a letter, a pixel that lies on the line from the key
-  to one of the letters' own colours (learned where a letter meets the key) — a letter's
-  antialiased edge — takes its coverage by projection, in the letter's colour; any other
-  mix — a glow — takes the least coverage any colour could have, which is exact for the
-  bright, saturated colours glows are and never leaves the key's hue in the colour;
-- a glow's last trace, under the noise of one pixel, is measured on the mean of its faint
-  neighbours, so it fades out instead of ending in an edge;
-- coverage under 3/255, isolated faint specks, and faint coverage on the picture's outer
-  4 px (a generated picture's edge often carries a seam a few levels off the key) are
-  cleared, and transparent pixels carry no colour.
+- **BACKGROUND** 是绘制的关键，一个二次曲面拟合到按键的像素，
+  让小插图保持背景； 它的噪音在那里测量。 边界带必须在
+  最少半键，否则图像被拒绝 (`the lettering image's border is not the … key`)；
+- 一个像素远离色键和没有键色调的是刻字自己的
+  材质：不透明，绘制 — 除了与颜色混合的键与颜色的混合
+  就在它里面，这是一个字母的抗锯齿边缘；
+- 每隔一个像素都是一个混合体。 在一个字母旁边，一个位于密钥
+  到字母自己的颜色之一（在字母与键相接的地方学习）——字母的
+  抗锯齿边缘——通过投影进行覆盖，以字母的颜色进行覆盖； 任何其他
+  混合——一种发光——具有任何颜色所能拥有的最少的覆盖范围，这对于
+  明亮、饱和的颜色发出的光泽来说是完全正确的，并且永远不会在颜色中留下密钥的色调；
+- 发光的最后一个迹线，在一个像素的噪声下，是根据其微弱的
+  邻居的平均值测量的，因此它消失而不是以边缘结束；
+- 在 3/255 下的覆盖范围、孤立的微弱点和图片的外部
+  4 像素的微弱覆盖（生成的图片的边缘通常带有几个级别的接缝） 关键）是
+  清除，透明像素不带颜色。
 
-`steps.matte` reports the background (`mean`, `spread`, `sigma`, `border_key_pct`), and the
-pixel counts: `solid_px`, `edge_px` (where the palette was learned), `blend_px` (explained by
-a letter colour), `unmix_px` (glow), `faint_px`, `partial_px`, `specks_cleared_px`,
-`frame_seam_cleared_px`, `palette_size`. A lettering image that came back with its own
-transparent background (codex sometimes answers an edit with alpha) is kept on that alpha
-(`method: native-alpha`); a key painted as a transparency checkerboard is refused.
+`steps.matte` 报告背景（`mean`、`spread`、`sigma`、`border_key_pct`）和
+像素数：`solid_px`，`edge_px`（调色板的学习位置），`blend_px`（由
+解释 颜色），`unmix_px`（发光），`faint_px`，`partial_px`，`specks_cleared_px`，
+`frame_seam_cleared_px`， `palette_size`。 带有自己的
+透明背景的刻字图像（有时用 alpha 回答编辑）保留在 alpha
+(`method: native-alpha`) 上； 被绘制为透明棋盘的钥匙被拒绝。
 
-### See-through inside the letters
+<a name="see-through-inside-the-letters"></a>
+### 字母内透视
 
-A letter colour in the key's hue is cut as a mix with the key and comes out see-through
-inside the letter, where no glow reaches; a glow fades out beside the letters and pools in a
-counter no farther than it reaches beside them. After the matte and trim,
-`logo_matte.see_through_inside` measures the logo on that difference: the see-through pixels
-(coverage under 240 of 255, `INSIDE_ALPHA8`) that are walled in by opaque lettering (no way
-out to the picture's edge except across opaque pixels) and lie farther from the opaque
-lettering than the logo's own glow reaches beside it. The way out starts from the
-transparent pixels on the edge of the trimmed logo and runs through transparent pixels and
-see-through ones; a see-through gap of 2 px or narrower does not count as a way, a
-transparent gap of any width does. Only what is joined to the picture's edge is outside,
-however narrowly: a hole joined to the outside, even through one pixel, is outside. A
-transparent hole walled in by the letters is no way out: an O's counter, or a letter colour
-cut all the way to nothing, such as a square of the key's colour painted inside a
-see-through patch; the see-through patch round such a hole is therefore still counted
-inside. Transparent pixels are never counted, only see-through ones: a letter's own counter,
-transparent and walled in by the letter, adds nothing, so big hollow letters with no glow
-give 0. The same way out decides both things: which see-through pixels are inside, and the
-glow's reach. The glow's reach (`glow_reach_px`) is the 99th percentile of how far the
-see-through pixels that have a way out to the picture's edge lie from the opaque lettering,
-and at least 2 px (a letter's antialiased rim); a see-through pixel whose only way out would
-be a hole inside the letters does not count toward the reach.
+键的色调中的字母颜色被切割为与键的混合，并在字母内透出透明
+，其中没有光线到达； 在
+柜台的字母和水池旁边的光芒逐渐消失，直到它到达它们旁边。 在哑光和装饰之后，
+`logo_matte.see_through_inside` 测量该差异上的徽标：透明像素
+（255 的覆盖率低于 240，覆盖范围， `INSIDE_ALPHA8`）由不透明的字体围起来（除了不透明的像素外，没有
+），并且远离不透明的
+字体 比标志自己的光芒到达它旁边。 出路从修剪徽标边缘上的
+透明像素开始，贯穿透明像素和
+透视像素； 2 px 或较窄的透明间隙不算作一种方式，任何宽度的
+透明间隙都不重要。 只有连接到图像边缘的东西是外部，
+却狭窄：一个连接到外部的孔，即使是通过一个像素，也在外面。 一个
+透明的孔被字母围住是没有出路的：一个O的计数器，或者一个字母颜色
+一直切到无，比如在一个画中画出的键的正方形
+透视补丁； 因此，在这样的孔周围的透明补丁仍被计入
+内部。 透明像素永远不计数，只有透视：一个字母的计数器，
+透明并被字母围起来，没有添加任何东西，所以没有发光的大空心字母
+给出 0. 同样的出路 决定这两件事：里面有哪些透视像素，以及
+Glow 的范围。 Glow's Reach (`glow_reach_px`) 是
+透视像素的第 99 个百分位，这些像素与不透明的字体有一条出路，可以到达图片的边缘，
+和至少 2 px（字母的抗锯齿边缘）； 唯一出路将
+为字母内的孔的透明像素不计入触及范围。
 
-When that share is 1 % (`INSIDE_MAX_PCT`) of the visible lettering or more, the logo is
-refused at the matte step (`refused_at: matte`) before its text is read; no logo text check
-call is made. The cut is kept aside as `logo.rejected.png` and `logo.preview.png` is
-written. The message names the share and the key, and says: generate the lettering again on
-the other key (`--chroma-key <the other key>`, with `--mood <mood.png>` when there is a mood
-image), or restyle the title without that colour. There is no option that accepts it; the
-rejected cut is there to look at. Only a cut made by the logo matte (`steps.matte.method:
-logo-unmix`) is refused; a lettering image that came back with its own alpha
-(`native-alpha`) is measured and reported, not refused.
+当该份额为 1% (`INSIDE_MAX_PCT`) 的可见字体或更多，徽标是
+在哑光步骤拒绝（`refused_at: matte`) 在阅读其文本之前； 没有徽标文本检查
+调用。 `logo.rejected.png`和`logo.preview.png`是
+书面。 该消息命名共享和密钥，并说：在
+另一个键（`--chroma-key <the other key>`, 与 `--mood <mood.png>` 有心情的时候
+图像），或在没有该颜色的情况下重新设计标题。 没有选择接受它； 那个
+被拒绝的切割是可以查看的。 仅拒绝由徽标哑光 (`steps.matte.method:
+logo-unmix`) 制作的剪辑； 测量和报告带有自己的 Alpha
+(`native-alpha`) 的刻字图像并报告，而不是拒绝。
 
 `logo.see_through_inside` reports `px`, `pct_of_visible`, `glow_reach_px`, `max_pct` (1.0)
-and `wide` (true when refused on it).
+和 `wide`（拒绝时为真）。
 
-In the tests, patchwork letters (square pink, butter yellow, mint and sky-blue patches in a
-plum outline, one letter with a counter) on green have their mint patches cut see-through,
-and 9.5 % of the visible lettering is found inside; the same letters with no colour in
-magenta's hue, on magenta, give 0 %. A white glow, dark-outlined gold letters with a cyan
-glow, a cyan glow pooled in an O's counter on green and on magenta, an orange glow on green,
-and pixel lettering with no glow give 0 % each. A navy letter block on green, in flat
-colours, with a mint patch walled in by it, has the mint cut see-through and 17.1 % of the
-visible lettering found inside; with one 9x9 square of the key's colour in the middle of the
-patch, cut to nothing, 16.9 %; with four such squares, two of them glued to the patch's
-wall, 16.6 %. The glow's reach stays 2 px in all three (there is no glow). Run through
-`sprite-gen logo` with `--lettering`, the letter with one square is refused at `matte`
-before its text is read, as the one without is. With the mint patch filling the letter but
-for a 4 px outline and a hole glued to the letter's edge, one pixel of the letter left
-between the hole and the key round the letter, the hole is sealed and 88.6 % of the visible
-lettering is found inside; when that one pixel is the key's colour, the hole is joined to
-the outside, the patch has a way out through it, and nothing is found. Big hollow O and A
-letters, whose counters are transparent and walled in by the letters, find nothing with no
-glow (0 px). With a glow pooled round a counter whose middle stays transparent, a white
-glow on magenta gives 0 %, dark-outlined gold letters with a cyan glow on green 0 %, and an
-orange glow on green 0.02 %; a sweep of white glows from 3 to 16 px on both keys finds at
+在测试中，拼凑字母（方形粉红色、黄油黄色、薄荷色和天蓝色补丁在
+李子轮廓中，一个带计数器的字母）在绿色上切割成透明，
+和 9.5 百分比可见的字体在内部找到； 相同的字母在
+洋红色中没有颜色，在洋红色上，给出 0%。 白色的光芒，深色轮廓的金色字母，带有青色
+发光，绿色和洋红色的 O 柜台上汇集了青色光芒，绿色上的橙色光芒，
+和像素字母，没有光泽 每个 0%。 绿色的海军字母块，平坦的
+颜色，上面挂着薄荷补丁，有薄荷的透明和 17.1 的百分比
+可见的字体内部发现； 在
+补丁的中间，按键颜色的 9x9 方格，切成无，16.9 %； 有四个这样的正方形，其中两个粘在补丁的
+墙壁， 16.6 百分比。 发光的范围在所有三个中保持 2 像素（没有发光）。 跑过，匆匆处理
+`sprite-gen logo` 以 `--lettering`, 一格的字母被拒绝 `matte`
+的文本被读取之前，一方正方的字母被拒绝 没有是。 薄荷补丁填写了字母，但
+用于 4 px 轮廓和一个粘在字母边缘的孔，字母的一个像素在孔和字母周围的钥匙之间留下
+，孔被密封和 88.6 可见
+字样的百分比位于内部； 当一个像素是键的颜色时，该孔连接到
+外部，补丁有一条出路，却找不到任何东西。 Big Hollow O 和
+字母，其计数器是透明的，并被字母围起来，没有任何
+发光（0 px）。 在中间保持透明的柜台上汇聚一道光辉，洋红色上的白色
+发光提供 0 % 的深色金色字母，绿色 0 % 的青色光芒，以及
+橙色发光 绿色 0.02 %； 在
 most 0.04 %.
 
-### Known limit
+<a name="known-limit"></a>
+### 已知极限
 
-The dense part of a glow, past the coverage where its mix with the key still shows the
-key's hue, cannot be told from a letter of that mixed colour by its pixels, and is kept
-opaque in it: a cyan glow pooled in an O's counter on magenta (past about half coverage), or
-the ring round a small gold sparkle's white core on green (past about three quarters: a
-faint olive cast on a light backdrop). On the key whose hue the glow shares more it keeps
-its fade (`tests/frames/test_logo_matte.py` holds both sides): that is what
-`--chroma-key auto` weighs, after the letters' own colours, which count more because a
-letter in the key's hue comes out see-through. When `logo.preview.png` shows such a ring
-where a glow is dense, cut the same lettering on the other key's terms by generating it
-again with `--chroma-key` (or accept the ring: at full size it sits inside the glow's
-brightest part).
+发光的密集部分，超过其与键的混合仍然显示
+密钥的色调，无法从该混合颜色的字母中通过其像素分辨出来，并保留
+不透明：在洋红色的柜台上汇聚一盏青色的光芒（过去大约一半覆盖），或
+环绕一个小金色闪光的白色核心（过去大约三个） 宿舍：在浅色背景下的
+微弱的橄榄铸造）。 在其色调的密钥上共享更多的它保持
+它的褪色（`tests/frames/test_logo_matte.py`两边）：这就是
+`--chroma-key auto`的重量，字母' 自己的颜色更重要，因为密钥色调中的
+字母出现透明。 当 `logo.preview.png` 显示这样的环
+在光致密集的地方，通过生成它在另一个键的术语上剪下相同的字母
+再次与 `--chroma-key` （或接受戒指：在全尺寸时，它位于发光的内部
+最亮部分内）。
 
-The see-through check has limits of its own. A letter colour cut all the way to nothing
-everywhere leaves holes that look like counters, and transparent pixels are not counted, so
-it is not found; keeping such a key off the lettering is the key choice's job. A see-through
-patch round such a hole is found. See-through within the glow's reach of the opaque
-lettering is taken for glow, so in a glowing title a key-hued patch narrower than about
-twice that reach is not found. A see-through patch with a way out to the picture's edge is
-not inside: one on a letter's outer edge with no outline walling it in, or one that a hole
-joins to the outside, even through one pixel.
+透视检查有其自身的限制。 字母颜色一路切到无
+到处留下看起来像计数器的孔，并且不计数透明像素，因此找不到
+； 将这样的钥匙远离字母是关键选择的工作。 发现一个圆形的
+补丁围绕这样的洞。 在不透明的
+字母范围内的透明度是发光的，因此在发光的标题中，一个比
+更窄的关键色斑块更窄，但没有找到。 一条通往图片边缘的透明补丁是
+不在里面：一个字母的外边缘没有轮廓，或者一个孔
+连接到外部，即使是一个像素。
 
 ## Cost
 
-Four to six calls a logo on the provider named: two images and two text checks, each read
-once, or twice when its first reading would refuse. On a subscription (codex ChatGPT login,
-Grok login) nothing is billed per call; `calls[].route` says which route each ran on.
-`--mood` saves the first image, `--lettering` both. A refusal at the key step costs the mood
-image (unless given with `--mood`) and its text check; the lettering is not bought. A
-refusal at the matte step costs both images, and no logo text check. Beyond a check's
-second reading, nothing is sent again on its own: a call that fails is not asked again, and
-a refusal is said and the run ends.
+四到六个调用提供者的标志，名为：两张图像和两个文本检查，每个读数
+一次，或者在第一次读取时会拒绝两次。 在订阅（Codex chatgpt 登录，
+grok 登录）上，没有每次通话收费； `calls[].route` 说明每条路由在哪条路线上运行。
+`--mood` 保存第一张图像，`--lettering` 两者。 拒绝关键步骤的情绪
+图像（除非使用 `--mood` 给出）及其文本检查； 字体不买。 哑光步骤中的
+拒绝会花费两张图像，并且没有徽标文本检查。 除了检查的
+二读之外，没有任何东西单独发送：不会再次询问失败的呼叫，并且
+拒绝了，运行结束。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [gen](gen.md) — the image calls, providers and their credentials
-- [sheet-slicing](sheet-slicing.md) — `cutout`, the uniform-background cut for sprites
-- [curation](curation.md) — a view to pick between logo candidates (`unpack-atlas --pngs-dir`)
+- [GEN](gen.md) — 图像调用、提供者及其凭据
+- [sheet-Slicing](sheet-slicing.md) — `cutout`，精灵的均匀背景切割
+- [CURATION](curation.md) — 可在候选标志之间进行选择 (`unpack-atlas --pngs-dir`)

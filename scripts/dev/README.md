@@ -1,13 +1,14 @@
-# scripts/dev — maintainer experiments, not pipeline stages
+<a name="scriptsdev--maintainer-experiments-not-pipeline-stages"></a>
+# scripts/dev — 维护者实验，不是管道阶段
 
-These are not `sprite-gen` verbs and the skill never requires them. Each one is a
-measurement or a proof that fed a rule now living in the package or its docs:
+这些不是 `sprite-gen` 动词，技能从不需要它们。 每一个都是
+测量值或证明现在生活在包裹或其文档中的规则：
 
-| Script | What it measures |
+| 脚本 | |
 |---|---|
-| `breathe_mutation_battery.py` | plants each breathe-contract mutation in the source and checks the tests bite (exit 0 = every net bites) |
-| `measure_align_sigma.py` | per-frame horizontal jitter σ of `fit.align_x` variants on a source run's raw strips |
-| `check_visible_magenta.py` | chroma-leak guard for screenshots (`sprite_gen.frames.check_visible_magenta`) |
-| `source_restoration_demo.py` | source restoration end to end on a drawn walker with two melted cells ([loop-comparison](../../docs/loop-comparison.md#restoring-the-active-cut-from-source)): `video-source-manifest`, then `video-loop-repair` and `video-loop-compare` twice (each `improved`) and a third request that changes nothing; exit 0 only when every check holds. Writes the release showcase GIFs and a `summary.json` with no path or time (`--out-dir <new dir>`) |
+| `breathe_mutation_battery.py` | 植物每个呼吸-契约突变并检查测试咬合 （退出 0 = 每咬合） |
+| `measure_align_sigma.py` | 每帧水平抖动 σ `fit.align_x` 变体在源运行的原始条带 |
+| `check_visible_magenta.py` | 色谱泄漏防护 (`sprite_gen.frames.check_visible_magenta`) |
+| `source_restoration_demo.py` | 源头恢复在带有两个熔化单元的绘图行走器上端到端 （[LOOP-COMPARISON](../../docs/loop-comparison.md#restoring-the-active-cut-from-source)）：`video-source-manifest`，然后`video-loop-repair`和`video-loop-compare`两次 （每个 `improved`）和第三个不更改任何内容的请求； 仅在每次检查保持时退出 0。 编写发布展示 GIF 和没有路径或时间的 `summary.json` (`--out-dir <new dir>`) |
 
-Run them with the project interpreter (`.venv/bin/python scripts/dev/<name>.py`).
+使用项目解释器运行它们 （`.venv/bin/python scripts/dev/<name>.py`）。

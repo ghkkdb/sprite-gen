@@ -1,68 +1,73 @@
-# Seamless Video Loop (ambient clip → infinite loop)
+<a name="seamless-video-loop-ambient-clip--infinite-loop"></a>
+# 无缝视频循环（环境剪辑→无限循环）
 
-> Owns: Making a non-looping ambient clip loop forever (RIFE seam bridge) — a different job from pipeline B · Index: [docs/README.md](README.md)
+> 拥有：永久制作非循环环境剪辑环路（Rife Seam Bridge） — 与管道 B · 索引不同的工作： [docs/README.md](README.md)
 
-Turn a **non-looping AI-generated ambient video clip** (an `sprite-gen gen` video, a
-Seedance/Veo/Kling i2v clip, a title/hero backdrop) into a clip that loops **forever with
-no visible seam** — for a title-screen background, a hero loop, a store-page ambient shot.
+转A **non-looping AI生成的环境视频 clip**（一个`sprite-gen gen`视频，一个
+Seedance/Veo/Kling i2v剪辑，一个title/hero背景） **forever with
+no 可见的 seam** — 用于标题屏幕背景、英雄循环、商店页面环境拍摄。
 
-Not to be confused with [`frame-interpolation.md`](frame-interpolation.md): that is a
-**generative** in-between for **sprite** frames (identity-preserving, RIFE deliberately
-retired there). This doc is **RIFE optical-flow interpolation** used to bridge a **video
-loop seam** — a different job, where RIFE's fluid morph is exactly right.
+不要与 [`frame-interpolation.md`](frame-interpolation.md) 混淆：这是一个
+**Generative** 用于 **SPRITE** 帧（身份保留，故意发作）
+在那里退休）。 此文档是 **RIFE 光流插值 ** 用于桥接 **VIDEO
+环路 Seam** — 另一项工作，其中 Rife 的流体变形完全正确。
 
-## Why AI clips don't just loop
+<a name="why-ai-clips-dont-just-loop"></a>
+## 为什么AI剪辑不只是循环
 
-An image-to-video model paints continuous, non-repeating motion. The last frame is never
-the first frame, and there is usually **no** pair of near-identical frames anywhere. So a
-raw loop cuts hard from the end state back to the start state and the eye catches a "pop".
+图像到视频模型绘制连续的非重复运动。 最后一帧从不
+第一帧，通常在任何地方都有**NO**对的几乎相同的帧。 因此，
+RAW 循环从结束状态大力切割回到起始状态，眼睛捕捉到“pop”。
 
-Common approaches that fail this contract:
+本合同失败的常见方法：
 
-- **Crossfade the seam** — the dissolve is *visible as a fade in/out*. Rejected.
-- **Ping-pong / reverse** (`forward + reverse`) — mathematically seamless, but the motion
-  plays **backwards** for half the loop (embers fall, honey un-drips). Rejected.
-- **A model-native first/last-frame loop** — availability and endpoint guarantees vary by
-  provider, and equal endpoint images do not guarantee equal motion. Treat it as an input
-  clip, not proof that the seam is continuous.
-- **Trim to the best single-frame match** — halves the pop but still pops, because matching
-  two frames' *position* ignores their *motion* (see next section).
+- **crossfade seam** — 溶解是 *visible 作为淡入淡出 in/out*。 拒绝。
+- **PING-PONG/REVERSE** (`forward + reverse`) — 数学上无缝，但运动
+  播放 **BACKWARDS** 用于一半的循环（余烬落下，蜂蜜未滴水）。 拒绝。
+- **A 模型原生 first/last-frame Loop** — 可用性和端点保证因
+  提供商和相等的端点图像而异 不保证平等运动。 将其视为输入
+  剪辑，不证明接缝是连续的。
+- **trim 到最好的单帧匹配** — 将pop但仍然弹出，因为匹配
+  两帧 *POSITION* 忽略其 *MOTION*（见下一节）。
 
-## The pipeline
+<a name="the-pipeline"></a>
+## 管道
 
-Two stages: find the best **forward** loop segment numerically, then **bridge its seam**
-with RIFE so the wrap is continuous motion, not a cut or a fade.
+两个阶段：以数值求出最佳的 **Forward** 环段，然后 **BRIDGE seam**
+带 rife 的包裹是连续运动的，而不是切割或褪色。
 
-### 1. Find the loop segment — match flow, not two frames
+<a name="1-find-the-loop-segment--match-flow-not-two-frames"></a>
+### 1. 查找环段 — 匹配流，而不是两帧
 
-Extract frames (downscaled for speed), then over candidate cuts `(i, j)` minimise a cost
-that matches **both position and motion flow** at the seam. Position-only is not enough:
-these clips flicker, so `velocity[t] = |frame[t+1] - frame[t]|` **alternates every frame**;
-a cut that matches position but lands on the opposite flicker phase jumps in speed.
+提取帧（缩小速度），然后在候选剪切中 `(i, j)` 最小化成本
+与 **both 位置和接缝处的运动 flow** 相匹配。 仅位置是不够的：
+这些剪辑闪烁，因此 `velocity[t] = |frame[t+1] - frame[t]|` **alternates 每个 Frame**；
+与位置相匹配但落在相反闪烁阶段的切割速度会跳跃。
 
 ```
 cost(i, j) = Σ_k w_k · D(frame[i+k], frame[j+k])          # windowed position match (flow shape)
            + β · Σ_k w_k · |vel[i+k] - vel[j+k]|          # windowed velocity match (phase/speed)
 ```
 
-- `w_k` = small Gaussian window (radius ~3 frames) so the *trajectory around the seam*
-  matches, not just the boundary frame.
-- `β ≈ 5`. Without it the cut lands on a velocity mismatch (measured on t06: `|Δvel|` 0.28);
-  with it the velocities align (`|Δvel|` 0.04) with the same position quality.
-- Constrain `j - i ≥ minlen` (~2.5 s) so the loop isn't too short.
+- `w_k` = 小高斯窗口（半径~3帧），所以 *周围的轨迹*
+  匹配，不仅仅是边界框架。
+- `β ≈ 5`。 没有它，切割在速度不匹配上（在 T06 上测量：`|Δvel|` 0.28）；
+  与它的速度对齐 (`|Δvel|` 0.04) 的位置质量相同。
+- 约束 `j - i ≥ minlen` (~2.5 s) 以使循环不会太短。
 
-The chosen segment is `frames[i .. j]`, trimmed hard from the full clip (`ffmpeg -ss i/fps
+选择的段是 `frames[i .. j]`，从完整剪辑中硬修剪（ `ffmpeg -ss i/fps
 -t (j-i)/fps`). Play it forward; the only remaining discontinuity is the wrap `j → i`.
 
-### 2. Bridge the seam with RIFE
+<a name="2-bridge-the-seam-with-rife"></a>
+### 2. 用 rife 桥接缝
 
-Interpolate the wrap `frame_j → frame_i` with **rife-ncnn-vulkan** (neural optical-flow
-frame interpolation) and append those in-between frames after the segment. The loop then
-plays forward, **morphs** `j → i` over the bridge as continuous motion, and wraps to `i`.
-No fade, no reverse.
+将包裹 `frame_j → frame_i` 与 **RIFE-NCNN-VULKAN** （神经光流
+帧插值）并在段之后附加那些中间帧。 然后循环
+向前播放，**morphs** `j → i` 作为连续运动，并包裹到 `i`。
+不褪色，没有反向。
 
-rife-ncnn-vulkan interpolates **one** midpoint per call, so recurse for N frames
-(depth 3 → 7 frames ≈ 0.29 s at 24 fps):
+RIFE-NCNN-VULKAN 插值 **ONE** 每次调用中点，因此对 n 帧进行递归
+（深度） 3 → 7 帧 ≈ 0.29 S 24 FPS:
 
 ```bash
 R="rife-ncnn-vulkan"; J=frame_j.png; I=frame_i.png
@@ -73,35 +78,38 @@ R="rife-ncnn-vulkan"; J=frame_j.png; I=frame_i.png
 # append after the segment frames, in order: e1 q1 e2 m e3 q3 e4, then re-encode at the clip fps
 ```
 
-`frame_i` itself is the loop's first frame, so the bridge stops at `e4` (just before `i`) —
-the wrap `e4 → i` is one more small RIFE step.
+`frame_i` 本身是环路的第一帧，因此桥接在 `e4`（就在 `i` 之前）—
+包裹 `e4 → i` 是又一小步。
 
-## Verify with numbers, not one screenshot
+<a name="verify-with-numbers-not-one-screenshot"></a>
+## 用数字验证，没有一个截图
 
-A single still cannot tell a playing loop from a paused first frame. Judge numerically:
+单一的仍然无法从暂停的第一帧中分辨出播放循环。 数字判断：
 
-- **Loop seam**: output `first-vs-last` frame mean-abs-diff should drop (t06: hard cut 1.65
-  → RIFE bridge **0.87**). Frame-diff alone is necessary, not sufficient — the flow-match in
-  stage 1 is what removes the *velocity* jump the eye actually reads.
-- **Motion present**: `first-vs-mid` diff should stay high (a paused clip reads ~0).
-- To confirm a **built** player is actually *playing* (not showing a static fallback of the
-  same scene), capture two frames ~1.5 s apart and diff them — motion ⇒ the video plays.
+- **LOOP SEAM**：输出 `first-vs-last` 帧均值-abs-diff 应下降（T06：硬切割） 1.65
+  → 射频桥 **0.87**)。 单独的帧差是必要的，不够——
+  阶段 1 中的流匹配是消除 *VELOCITY* 实际读取的内容。
+- **MOTION PRESENT**：`first-vs-mid` diff 应保持高位（暂停的剪辑显示 ~0）。
+- 确认 **built** 播放器实际上是 *playing*（不显示静态回退
+  相同场景），捕获两帧~1.5 s 分开并分解它们 — 运动 ⇒ 视频播放。
 
 ## Tools
 
-- **rife-ncnn-vulkan** (nihui, prebuilt macOS release) — runs on Apple Silicon via
-  Vulkan/MoltenVK (verified on M4 Max). Ships model sets (`rife-v4`, `rife-anime`, …);
-  the default is fine for fluid ambient motion.
-- **ffmpeg** — frame extract, trim, and re-encode. `minterpolate` (its built-in
-  motion-compensated interpolation) is a fallback but is block-based and fails on isolated
-  2-frame pairs; prefer RIFE.
+- **RIFE-NCNN-VULKAN**（Nihui，预构建的macOS版本） — 通过
+  Vulkan/MoltenVK（在M4 Max上验证）。 船舶型号集（`rife-v4`、`rife-anime`、…）；
+  流体环境运动的默认值为 FINED。
+- **FFMPEG** — 帧提取、修剪和重新编码。 `minterpolate`（它的内置
+  运动补偿插值）是一个回退，但在隔离的
+  2 帧对上是基于块的，并且失败； 更喜欢盛行。
 
-## Runtime note
+<a name="runtime-note"></a>
+## 运行时说明
 
-For a game/app, ship the looped clips as the player's native codec and let the player loop
-(Unity `VideoPlayer.isLooping = true`, HTML `<video loop>`). Because the seam is already
-seamless in the file, the engine's plain loop needs no crossfade.
+对于 game/app，将循环剪辑作为玩家的本机编解码器运送，让玩家循环
+（统一） `VideoPlayer.isLooping = true`，HTML `<video loop>`）。 因为接缝已经在文件中
+无缝，引擎的普通循环不需要交叉淡化。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [docs/README.md](README.md) — documentation index
+- [docs/README.md](README.md) — 文档索引

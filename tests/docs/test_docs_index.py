@@ -20,11 +20,11 @@ def _leaf_docs() -> set[str]:
 
 def test_docs_index_lists_every_leaf_doc_exactly_once() -> None:
     index = (DOCS / "README.md").read_text(encoding="utf-8")
-    linked = re.findall(r"\]\(([a-z0-9-]+\.md)\)", index)
+    linked = re.findall(r"\]\(([A-Za-z0-9-]+\.md)\)", index)
     # the taxonomy sections start at the first "## " heading; the pipeline table above them
     # may name an entry doc a second time, the sections list each doc exactly once
     sections = index[index.index("\n## "):]
-    per_section = re.findall(r"\]\(([a-z0-9-]+\.md)\)", sections)
+    per_section = re.findall(r"\]\(([A-Za-z0-9-]+\.md)\)", sections)
     counts = {name: per_section.count(name) for name in set(per_section)}
     missing = sorted(_leaf_docs() - set(per_section))
     extra = sorted(set(linked) - _leaf_docs())

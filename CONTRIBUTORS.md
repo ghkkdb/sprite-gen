@@ -1,44 +1,46 @@
-# Contributors
+<a name="contributors"></a>
+# 贡献者
 
-The following external contributors have work that is incorporated into, or materially informed, the current `sprite-gen` codebase.
+以下外部贡献者已将工作整合到当前的 `sprite-gen` 代码库中或实质性地告知。
 
 ## [@devswha](https://github.com/devswha)
 
-- [PR #1](https://github.com/aldegad/sprite-gen/pull/1): protected subject colors during chroma cleanup and improved automatic key selection.
+- [PR #1](https://github.com/aldegad/sprite-gen/pull/1)：色度清理和改进的自动按键选择期间受保护的主题颜色。
 
 ## [@bokjk](https://github.com/bokjk)
 
-- [PR #2](https://github.com/aldegad/sprite-gen/pull/2): made machine-readable manifest paths use portable POSIX separators. The accepted change was ported into the reorganized package implementation.
+- [PR #2](https://github.com/aldegad/sprite-gen/pull/2)：使机器可读的清单路径使用便携式 POSIX 分隔符。 接受的更改被移植到重新组织的包实现中。
 
-## [@Dongkyu-ES](https://github.com/Dongkyu-ES)
+<a name="dongkyu-es"></a>
+## [@东急-ES](https://github.com/Dongkyu-ES)
 
-- [PR #4](https://github.com/aldegad/sprite-gen/pull/4): made CLI help tests deterministic in colored shell environments.
-- [PR #5](https://github.com/aldegad/sprite-gen/pull/5): added Aseprite JSON, Phaser-compatible, and Flame-compatible exports.
-- [PR #6](https://github.com/aldegad/sprite-gen/pull/6): introduced character and effect subject profiles. The accepted implementation uses resolution-aware sparse-frame floors.
+- [PR #4](https://github.com/aldegad/sprite-gen/pull/4)：Made CLI 帮助测试彩色外壳环境中的确定性。
+- [PR #5](https://github.com/aldegad/sprite-gen/pull/5)：添加了 Aseprite JSON、相位差和阻燃输出。
+- [PR #6](https://github.com/aldegad/sprite-gen/pull/6)：引入了字符和效果主题配置文件。 公认的实现使用分辨率感知的稀疏框架楼层。
 
 ## [@napkn34](https://github.com/napkn34)
 
-- [PR #7](https://github.com/aldegad/sprite-gen/pull/7): fixed Windows provider CLI resolution and UTF-8 subprocess I/O.
-- [PR #9](https://github.com/aldegad/sprite-gen/pull/9): added the Windows `LockFileEx` backend for shared readers and exclusive publishers.
+- [PR #7](https://github.com/aldegad/sprite-gen/pull/7)：固定 Windows 提供商 CLI 分辨率和 UTF-8 子进程 I/O。
+- [PR #9](https://github.com/aldegad/sprite-gen/pull/9)：为共享读者和独家出版商添加了 Windows `LockFileEx` 后端。
 
 ## [@monibu1548](https://github.com/monibu1548)
 
-- [PR #11](https://github.com/aldegad/sprite-gen/pull/11): made vertical centering work in the pixel-unfake row-placement path and exposed per-frame vertical grounding through the CLI.
+- [PR #11](https://github.com/aldegad/sprite-gen/pull/11)：在像素非假行放置路径和暴露的每帧垂直接地中进行垂直居中 克里。
 
 ## [@seunghan91](https://github.com/seunghan91)
 
-- [PR #3](https://github.com/aldegad/sprite-gen/pull/3): proposed lowering the default chroma key threshold from `96` to `80` after a 705-case offline sweep. The PR was not merged, but its benchmark prompted a real-pipeline comparison that confirmed `96` as the canonical default.
+- [PR #3](https://github.com/aldegad/sprite-gen/pull/3)：建议将`96`的默认色度密钥阈值降低到 `80` 经过 705 箱离线扫描后。 PR 没有合并，但其基准提示进行了真实的管道比较，确认 `96` 为规范默认值。
 
 ## [@smnchoi](https://github.com/smnchoi)
 
-- [Issue #15](https://github.com/aldegad/sprite-gen/issues/15): reproduced the root-skill installer failure and identified the explicit `--name sprite-gen` argument required for the documented Codex installation command.
+- [issue #15](https://github.com/aldegad/sprite-gen/issues/15)：重现根技能安装程序失败并确定了明确的 文档化的 Codex 安装命令所需的 `--name sprite-gen` 参数。
 
 ## [@StreetJammer](https://github.com/StreetJammer)
 
-- [PR #16](https://github.com/aldegad/sprite-gen/pull/16): added support for Codex `image_gen.generation` Extension result records while preserving the existing inline PNG verification path.
+- [PR #16](https://github.com/aldegad/sprite-gen/pull/16)：添加了对 Codex `image_gen.generation` 扩展结果记录的支持，同时保留了现有的内联 PNG验证路径。
 
-## [@Chang-Jin-Lee](https://github.com/Chang-Jin-Lee)
+## [@chang-jin-lee](https://github.com/Chang-Jin-Lee)
 
-- [PR #28](https://github.com/aldegad/sprite-gen/pull/28): made explicit character-height targets scale smaller video sprites up while preserving the cell-height cap.
+- [PR #28](https://github.com/aldegad/sprite-gen/pull/28)：在保留单元高度上限的同时，使显式的字符高度目标扩展较小的视频。
 
-Thank you for testing the project in real environments, documenting failures clearly, and contributing fixes or experiments that inform `sprite-gen`.
+感谢您在真实环境中测试项目，清楚地记录故障，并提供通知 `sprite-gen` 的修复或实验。

@@ -1,132 +1,139 @@
-# Prompt assembly — the caller's text, then the engine's pieces
+<a name="prompt-assembly--the-callers-text-then-the-engines-pieces"></a>
+# 提示汇编 — 来电者的文本，然后是引擎的碎片
 
-A prompt the engine sends is the caller's own text and then the engine's sentences. Every engine
-sentence is a **piece** with a topic, and every piece goes on through one place
-(`sprite_gen/gen/prompt_parts.py`, `Prompt.add`). The caller's text is never edited.
+引擎发送的提示是呼叫者自己的文本，然后是引擎的句子。 每台发动机
+句子是一个有话题的**PICEZPICE**
+（`sprite_gen/gen/prompt_parts.py`，`Prompt.add`）。 呼叫者的文本永远不会被编辑。
 
-**A piece goes on only where its condition holds.** The arm sentences go on only for a `--handed`
-item on a wrist, a hand, a forearm or an elbow (`handedness.limb`, one table).
+**a 片段仅在其条件成立的地方继续进行。** 仅对 `--handed` 进行 arm 句子
+手腕上的物品、手、前臂或肘部（`handedness.limb`，一张桌子）。
 
-## Without `--handed`, 2.22.0's prompts
+<a name="without---handed-2220s-prompts"></a>
+## 没有`--handed`，2.22.0的提示
 
-The prompts a character with no handed item is drawn and filmed from are 2.22.0's, byte for byte:
-clips (built-in or `--motion`, every model and pin), `video-prompt`, stills (view, facing,
-reference, key line, layout guide, the `--facing-fix regen` regeneration), `video --direction side`
-and the mid-step redraw. `tests/gen/test_prompt_freeze.py` compares every prompt string in that table
-with `tests/fixtures/prompts-v2.22.0.json.gz`, drawn from the 2.22.0 tag's source by
-`tests/gen/prompt_freeze_table.py`. The notes and warnings printed beside a prompt are not part of
-that comparison. A change to these prompts is made only after a before-and-after comparison on the
-app's default clip model shows it is better. Such a change is listed in the test (`MEASURED`) with the
-words 2.22.0 sent and the words measured in their place, and every frozen prompt that holds the old
-words is compared with the measured ones: nothing else in it may move, and the measured words cannot
-change again without a new comparison. So far: the two diagonal stills' view sentences
-(`STILL_VIEW_TEXT["front_diagonal"]`, `["back_diagonal"]`), compared on the still model
-([video-pipeline](video-pipeline.md#2-clip--sprite-gen-video)).
+提示一个没有手的字符被绘制和拍摄的是2.22.0的字节字节：
+夹子（内置或 `--motion`，每个型号和引脚），`video-prompt`，静止器（查看，面向，
+参考、关键线、布局指南、`--facing-fix regen` 再生、`video --direction side`
+和中间步骤重绘。 `tests/gen/test_prompt_freeze.py` 比较该表中的每个提示字符串
+使用 `tests/fixtures/prompts-v2.22.0.json.gz`，从 2.22.0 标记的源中提取
+`tests/gen/prompt_freeze_table.py`。 提示旁打印的注释和警告不是其中的一部分
+那个比较。 仅在对这些提示进行前后比较后对这些提示进行更改
+应用的默认剪辑模型显示它更好。 测试中列出了这样的变化（`MEASURED`），其中包含
+字2.22.0并在其位置测量的单词，以及持有旧
+字的每个冻结提示 与测量的相比：它中没有其他东西可以移动，并且测量的词不能在没有新的比较的情况下再次更改
+。 到目前为止：两个对角静止的视图句子
+（`STILL_VIEW_TEXT["front_diagonal"]`，`["back_diagonal"]`），比较静止型号
+（[VIDEO-PIPELINE](video-pipeline.md#2-clip--sprite-gen-video)）。
 
-`--handed` adds its piece and changes nothing else: the prompt is the one without it, with the handed
-sentences put in (`tests/gen/test_prompt_assembly.py`).
+`--handed` 添加了它的部分，没有其他任何东西：提示是没有它的提示，输入的是
+句子 (`tests/gen/test_prompt_assembly.py`)。
 
-## The pieces
+<a name="the-pieces"></a>
+## 片
 
-**A still** (`sprite-gen gen`, `gen.still_prompt`), in this order:
+**A Still** (`sprite-gen gen`, `gen.still_prompt`)
 
-| Piece | When | Sentence from |
+| 片 | | 句子从 |
 |---|---|---|
-| the caller's text | always | `--prompt` / `--prompt-file` |
-| view | `--direction` (with `--body-plan`, the sentence for that body) | `batch.still_view_text` |
+| 来电者的文本 | 总是 | `--prompt` / `--prompt-file` |
+| 查看 | `--direction`（带 `--body-plan`，该身体的句子） | `batch.still_view_text` |
 | handed | `--direction --handed` | `handedness.text` |
-| facing | `--ref` with `--facing` | `facing.prompt_suffix` |
-| key background | `--transparent --ref` when `auto` plans a key | `chroma.KEY_BACKGROUND_TEXT` |
-| layout guide | `--layout-guide` | `gen.layout_guide_text` |
+|面向| `--ref` `--facing` | `facing.prompt_suffix` |
+| 关键背景 | `--transparent --ref` `auto` 计划键 | `chroma.KEY_BACKGROUND_TEXT` |
+| 布局指南 | `--layout-guide` | `gen.layout_guide_text` |
 
-A facing correction (`--facing-fix regen`) regenerates with the correction ("CORRECTION REQUIRED: …")
-said after the first prompt (`facing.prepare_correction`).
+A 正面校正 (`--facing-fix regen`) 重新生成校正 ("要求更正: …")
+在第一个提示后说 （`facing.prepare_correction`）。
 
-**A clip** (`video-prompt`, `video-set`, `batch.clip_prompt_parts`): the motion paragraph (the state's
-own, `MOTION_TEXT` / `VIEW_MOTION_TEXT`, or the caller's `--motion` with `HOLD_TEXT`, `GAIT_HOLD_TEXT`
-and `REPEAT_TEXT`), the view, frame, camera, background, design and rhythm rules (`VIEW_TEXT` in
-`COMMON_TEXT` / `PINNED_LOOP_TEXT` / `ACTION_COMMON_TEXT`) and a Lite model's walk sentences
-(`LITE_WALK_TEXT`, `LITE_HEAD_TEXT`), as 2.22.0 put them together; then the handed piece
-(`handedness.text(clip=True)`). `sprite-gen video --direction side` adds the side view's hold after
-the prompt (`video.side_view_prompt`).
+**A Clip**（`video-prompt`，`video-set`，`batch.clip_prompt_parts`）：动议段落（ 州的
+拥有， `MOTION_TEXT` / `VIEW_MOTION_TEXT`，或来电者的 `--motion` 以 `HOLD_TEXT`, `GAIT_HOLD_TEXT`
+和`REPEAT_TEXT`），视图，帧，摄像机，背景，设计和节奏规则（`VIEW_TEXT` in
+） `COMMON_TEXT` / `PINNED_LOOP_TEXT` / `ACTION_COMMON_TEXT`) 和一个精简模型的行走句子
+(`LITE_WALK_TEXT`, `LITE_HEAD_TEXT`)，正如 2.22.0 将它们放在一起的； 然后手工件
+(`handedness.text(clip=True)`)。 `sprite-gen video --direction side` 在
+提示符后添加侧视图的保持 (`video.side_view_prompt`)。
 
-The handed piece of a clip is one sentence per wrist (or other part), not per item: two items on one
-wrist share it, and with an item on each wrist neither sentence calls the other wrist bare. In a
-side view's walk or run with an item on a wrist, a hand, a forearm or an elbow it says the arms swing
-(`handedness.ARMS_SWING_TEXT`, the one place that sentence lives) and that the far arm's item shows
-each time that arm swings forward
-([handedness](video-pipeline.md#handedness--an-item-on-one-side)). An item anywhere else — an ear,
-the head, a tail, the body, a leg, a shoulder — gets only where it is, and no arm sentence.
+夹子的手部是每只手腕（或其他部分）的一句话，不是每件：两件物品在一个
+手腕分享它，每个手腕上的一个项目都没有说对方的手腕裸露。 在
+侧视图中，手腕上的物品、手、前臂或肘部的行走或跑步中，它说手臂摆动
+（`handedness.ARMS_SWING_TEXT`，其中一个地方） 生活）并且远臂的物品显示每次手臂向前摆动时
 
-**A body that is not a person** (`--body-plan`, `video/body_plan.py`): with no body plan, or one
-biped, nothing changes. A quadruped, a body without legs or a scene of several figures has the idle,
-the attack and its hold (`HOLD_TEXT`, after a caller's `--motion` too), the Lite walk sentences, the
-mid-step redraw and the still's view sentence (`gen --direction --body-plan`) said without the parts it
-lacks, and what it stands on said after the motion paragraph or at the end of the view sentence;
-a walk or run seen from behind then says the body stays square and does not sway (`BACK_GAIT_TEXT_ANY_BODY`)
-([body plan](video-pipeline.md#a-body-that-is-not-a-person----body-plan)). The sheet rows `prepare
---body-plan` writes take the same plan
-([sheet rows](video-pipeline.md#the-sheet-rows--prepare---body-plan)).
+（[handenness](video-pipeline.md#handedness--an-item-on-one-side)）。 其他任何地方的物品——耳朵、
+头部、尾巴、身体、腿、肩部——只能在它所在的地方获得，也没有手臂句子。
 
-**A front or back walk's start still** (`batch.walk_start_prompt`): the mid-step redraw sentence,
-the key background line, then the still's handed sentences.
+**A 不是人的身体**（`--body-plan`，`video/body_plan.py`）：没有身体计划，或一种
+两足，没有任何变化。 四足，没有腿的身体或几个人物的场景有空闲，
+攻击及其保持（`HOLD_TEXT`，在来电者的 `--motion` 之后也是如此），Lite Walk 句子，
+中步重绘和still的视图句子（`gen --direction --body-plan`）说没有它
+缺少的部分，它在动议段落或在 视图句子的结尾；
+从后面看到的步行或跑步，然后说身体保持方形并且不摇摆 (`BACK_GAIT_TEXT_ANY_BODY`)
+([body plan](video-pipeline.md#a-body-that-is-not-a-person----body-plan)）。 工作表行 `prepare
+--body-plan` 写入采用相同的计划
+([Sheet 行](video-pipeline.md#the-sheet-rows--prepare---body-plan))。
 
-## What "already said" means
+**A 正面或背面起点 STILL** (`batch.walk_start_prompt`): 中段重绘句子,
+背景行，然后是静止的句子。
 
-- **A key background** (`prompt_parts.ALREADY_SAID`): a still's prompt that names one leaves the key
-  line out. It is read from the hex code (`#FF00FF`, `00ff00`) or the key's name right before
-  "background", "backdrop", "chroma key", "key" or "screen" (`chroma.named_key_background`), as
+<a name="what-already-said-means"></a>
+## “已经说过”的意思是
+
+- **A 关键背景** (`prompt_parts.ALREADY_SAID`)：一个静止的提示 关键的
+  线路输出。 从十六进制代码（`#FF00FF`，`00ff00`）或
+  “背景”、“背景”、“色键”、“键”或“屏幕”之前的键名读取 （`chroma.named_key_background`），如
   in 2.22.0.
-- **The handed piece** (`prompt_parts.ONCE_ONLY`): a sentence the prompt already carries, word for
-  word, is dropped from it. A start-still prompt handed back to `gen --direction --handed` keeps one
-  copy of the handed sentences.
+- **The Handed Piece**（`prompt_parts.ONCE_ONLY`）：一个句子中已经携带的句子
+  字，从中删除。 一个开始静止的提示返回到 `gen --direction --handed` 保留了一个
+  的递交句子的副本。
 
-Every other piece is said as 2.22.0 said it, even where the prompt already says it.
+每隔一块都被称为 2.22.0 所说的，即使提示已经说过了。
 
-## The caller's own words
+<a name="the-callers-own-words"></a>
+## 来电者自己的话
 
-The engine cannot tell which of two statements the caller meant, so it reports and does not edit:
+引擎无法分辨呼叫者的意思是两个语句中的哪一个，因此它报告和不编辑：
 
-| The text says | The option says | Result |
+| 文本说 | 选项说 | 结果 |
 |---|---|---|
-| "facing left", "walks to the left" | `--facing right`, or a front or back view | a **conflict**: a warning on stderr |
-| "a black smartwatch on its right wrist" | `--handed "the black smartwatch=left wrist"` | a **conflict**: a warning on stderr |
-| "facing right" | `--facing right` | a **repeat**: a note that it is said twice |
-| "a black smartwatch on its left wrist" | the same `--handed` | a **repeat**: a note |
+| “向左走”，“向左走” | `--facing right`，或前视图或后视图 | A **Conflict**：STDERR 上的警告 |
+| “右手腕上的黑色智能手表” | `--handed "the black smartwatch=left wrist"` | A **Conflict**：STDERR |
+|“面向右侧”的警告 | `--facing right` | A **REPEAT**: A NOTE |
+| “左手腕上的黑色智能手表” | 相同的`--handed` | A **REPEAT**：A 注：|
 
-`gen` prints them as `[gen] warning: …` / `[gen] note: …` and records them in the report's
-`extra.prompt_notes`. `video-prompt --json` puts conflicts in `warnings` and all of them in `notes`.
-`video-set` records them per item as `prompt_notes`. The prompt itself is the same with or without
+`gen` 打印为 `[gen] warning: …` / `[gen] note: …` 并在报告的
+`extra.prompt_notes`中记录。 `video-prompt --json` 在 `warnings` 中放置冲突，而 `notes` 中的所有冲突。
+`video-set` 将它们记录为 `prompt_notes`。 提示本身与
 them.
 
-## Known faults kept for now
+<a name="known-faults-kept-for-now"></a>
+## 暂时保留的已知故障相同
 
-2.22.0's prompts have faults the freeze keeps until a before-and-after comparison says to change
-them, most urgent first:
+2.22.0 的提示有故障 冻结直到前后比较显示更改
+他们，最紧急的第一：
 
-1. A key background is read only as above: "no green screen" reads as asking for green (a
-   `--transparent --ref` run then gets no key line and may come back on a light ground), and "a
-   background of pure magenta" or "magenta-colored background" is not read (the key line goes on a
-   second time).
-2. With `--ref --direction --facing` the facing piece says the turn again after the view sentence,
-   as a full profile ("The subject must be facing left (toward the left edge of the image)"),
-   against a three-quarter view's 45 degrees.
-3. A `--motion` paragraph that quotes an engine rule is followed by the rule again.
-4. A `--facing-fix regen` regeneration carries the facing sentence twice: the first and the
+1. 一个关键的背景只读如上：“没有绿屏”读作要求绿色（一个
+   `--transparent --ref`运行得到 没有关键线，可能会回到光线的地面上）和“A
+   纯品红色背景”或“品红彩色背景”未读（关键行第二次为
+   ）
+2. with `--ref --direction --facing` 对面的部分在视图句子之后再次转动，
+   作为完整的轮廓（“主体必须面向左侧（图像的左边缘）”），
+   与四分之三的视图的 45 度。
+3. A `--motion` 段落引出引擎规则后再跟随规则，
+4. A `--facing-fix regen` 再生携带对面的句子两次：第一和
    correction.
-5. `video --direction side` adds its hold to a prompt that already has it, and to one that faces the
-   other way.
-6. A walk or run says "in place" and its view twice: the side and diagonal gait sentences end
-   "without moving across the screen" as the frame sentence does, and a front, back or diagonal one
-   says its view in the gait sentence and again in the view sentence.
+5. `video --direction side` 为已有的提示添加了暂停，并以其他方式面对
+   .
+6. 步行或跑步 说“就地” 和它的视图两次：侧面和对角的步态句结束
+   像框架句子一样“不在屏幕上移动”，正面、后部或对角线 1
+   在步态句子中表示其视图 查看句子
 
-## The checks
+<a name="the-checks"></a>
+## 检查
 
-`tests/gen/test_prompt_freeze.py` holds every prompt string without `--handed` to 2.22.0's.
-`tests/gen/test_prompt_assembly.py` draws every prompt in the option table as text, with no
-generation: five views, both facings, no item / one / two on one wrist / one on each wrist / one on an
-ear, a caller's text that names the key, the turn or the item's side or does not, every state, both
-clip models, a caller's own motion, the start still and the hand-offs between verbs. Each is checked
-for the prompt without `--handed` plus the handed piece and nothing else, a handed sentence said
-twice, a part called bare and dressed at once, an arm sentence where no wrist item is or no step
-swings it, and the notes. A new option is a new row in that file's tables.
+`tests/gen/test_prompt_freeze.py` 保存没有`--handed` 到2.22.0 的每个提示字符串。
+`tests/gen/test_prompt_assembly.py` 将选项表中的每一个提示都绘制为文本，没有
+生成：五个视图，两个面向，没有物品/一/两个在一只手腕上/每个手腕上 1 个 / 一个
+ear, 来电者的文本，它命名键，转弯或项目的侧面是否，每个状态，
+剪辑模型，来电者自己的动作，开始静止和动词之间的交接。 每一个都被检查了
+，因为没有`--handed`加上手的提示，一个手的句子说
+两次，一个部分叫bare和dressed，一个手臂句子，没有手腕 项目是或没有步骤
+摆动它和音符。 新选项是该文件表中的新行。

@@ -1,136 +1,124 @@
-# sprite-gen documentation index
+# sprite-gen 文档索引
 
-One CLI, two sprite pipelines, independent tool groups and optional scene creation.
-Each doc owns one concern. Start with the result you want, then follow its contract;
-the code domains describe ownership rather than an execution order.
+从想要的产物出发选择流程。中文网页以路线 A 为入口，命令行还提供视频处理、图像导入、素材处理和场景渲染。
 
 ```mermaid
 flowchart LR
-    subgraph A["A · atlas rows"]
-        direction LR
+    subgraph A["A · 动作图集"]
         a1[prepare] --> a2["gen · gen-set"] --> a3[extract] --> a5[compose-atlas]
-        a5 -.-> a4["curation (optional)"]
+        a5 -.-> a4["curation（可选）"]
         a4 --> a5
     end
-    subgraph B["B · video → loop"]
-        direction LR
+    subgraph B["B · 视频转透明动画"]
         b1[video-canvas] --> b2[video] --> b3[video-frames] --> b4[video-loop]
-        b5[video-set] -.runs all four.-> b1
+        b5[video-set] -.批量执行.-> b1
         b4 --> b6[video-cycle-align] --> b7[video-sway]
         b6 --> b8[video-set-sheet]
         b7 --> b8
     end
-    subgraph C["C · utilities"]
-        direction LR
+    subgraph C["C · 导入与切图"]
         c1[cutout] ~~~ c2[slice-sheet] ~~~ c3[unpack-atlas]
     end
-    subgraph D["D · post-processing"]
-        direction LR
-        d1[recolor] ~~~ d2["breathe (compose)"] ~~~ d3[export-*]
+    subgraph D["D · 图集后期处理"]
+        d1[recolor] ~~~ d2[breathe] ~~~ d3[export-*]
     end
-    subgraph E["E · asset tools (independent)"]
+    subgraph E["E · 独立素材工具"]
         e1[background-tile] ~~~ e2[shadow] ~~~ e3[inspect-motion] ~~~ e4[inspect-holds]
     end
-    subgraph S["S · scene (optional)"]
-        s1["existing assets + scene.json"] --> s2[scene-render]
+    subgraph S["S · 场景合成"]
+        s1["现有素材与 scene.json"] --> s2[scene-render]
         s1 --> s3[scene-inspect]
     end
 ```
 
-| Pipeline / tool group / workflow | Entry doc | Verbs |
-|---|---|---|
-| **A · atlas rows** — one still becomes a runtime sprite sheet | [run-contract.md](run-contract.md) | `prepare` → `gen` / `gen-set` → `extract` → `compose-atlas`; optional `curation` and recompose |
-| **B · video → loop** — one still becomes transparent motion loops | [video-pipeline.md](video-pipeline.md) | `video-canvas` → `video` (or `video-prompt` and a video MCP on your agent) → `video-frames` → `video-loop`, `video-set`, `video-cycle-align`, `video-sway`, the Sway layer (`video-sway-inspect` shows every cell of it and moves nothing; old names `video-follow`, `video-follow-inspect`), `video-set-sheet` (a set's directions on one sheet, on one ground line), `video-stop` (a walk or run that stops, from the clip's own start played backwards), `video-chain` (pieces of keyed clips on one canvas played as one move, at the time the caller gives); `handed-check` for an item on one side; obstacle plate painted and erased (`--prop-plate`) |
-| **C · utilities** — imported images in, clean cuts out | [sheet-slicing.md](sheet-slicing.md) | `cutout`, `slice-sheet`, `unpack-atlas` |
-| **D · post-processing** — finished sheets, refined | [recolor.md](recolor.md) | `recolor`, `recolor-palette`, breathing (compose, or `breathe` on a folder of frames), `export-pngs`, `export-aseprite` |
-| **E · asset tools** — independent background, shadow and motion tools | [asset-tools.md](asset-tools.md) | `background-tile`, `shadow`, `inspect-motion`, `inspect-holds` |
-| **S · scene** — optional composition of existing assets | [scene.md](scene.md) | `scene-render`, `scene-inspect` |
+| 流程 | 入口 | 命令 |
+| --- | --- | --- |
+| **A · 动作图集** | [运行目录契约](run-contract.md) | `prepare` → `gen` / `gen-set` → `extract` → `compose-atlas`，可用 `curation` 筛帧后重做图集 |
+| **B · 视频转透明动画** | [视频处理流程](video-pipeline.md) | `video-canvas` → `video` 或 `video-prompt` → `video-frames` → `video-loop`。批量处理用 `video-set`，其他工具有 `video-cycle-align`、`video-sway`、`video-sway-inspect`、`video-set-sheet`、`video-stop`、`video-chain` 和 `handed-check` |
+| **C · 导入与切图** | [精灵表切分](sheet-slicing.md) | `cutout`、`slice-sheet`、`unpack-atlas` |
+| **D · 图集后期处理** | [重新配色](recolor.md) | `recolor`、`recolor-palette`、`breathe`、`export-pngs`、`export-aseprite` |
+| **E · 独立素材工具** | [素材处理工具](asset-tools.md) | `background-tile`、`shadow`、`inspect-motion`、`inspect-holds` |
+| **S · 场景合成** | [场景](scene.md) | `scene-render`、`scene-inspect` |
 
-`sprite-gen --help` prints these separate catalogs and every verb grouped by domain; the
-grouping is derived from `sprite_gen/_modules.py`, the one taxonomy table.
+`sprite-gen --help` 按 [代码分类](../sprite_gen/_modules.py) 展示各命令。
 
-## User requests
+## 项目与开发
 
-| Doc | Owns |
-|---|---|
-| [user-workflow.md](user-workflow.md) | Two conversation flows, access checks, optional curation and saved defaults |
-| [atlas-workflow.md](atlas-workflow.md) | Execution of GPT row sprites through the existing extraction pipeline |
-| [Effects](effects.md) | `pixel-draw --kind effect`, `video-frames --alpha-mode brightness`, `video-loop --cycle lifetime` |
+| 文档 | 内容 |
+| --- | --- |
+| [产品规格](SPEC.md) | 用户、项目范围和三条工作路线的验收标准 |
+| [决策记录](DECISIONS.md) | 现有方案的选择理由与复议条件 |
+| [当前任务](TASKS.md) | 接下来的工作和验收条件 |
+| [操作手册](RUNBOOK.md) | Windows 启动、模型配置、项目测试与发版入口 |
+| [变更记录](../CHANGELOG.md) | 根目录的版本历史 |
 
-## Contract & structure
+## 发起生成任务
 
-| Doc | Owns |
-|---|---|
-| [run-contract.md](run-contract.md) | The atlas pipeline's normative contract: stages, a flag against the file that holds the same key, the run-dir folder tree, curation-view display, atomic extract, concurrency scope |
-| [architecture.md](architecture.md) | How the code is laid out: domains, stage ownership, the numeric SSoT, the cell model, extraction internals, runtime manifest |
-| [loop-comparison.md](loop-comparison.md) | Final loop artifact digests, comparable quality axes and explicit unknown verdicts |
+| 文档 | 内容 |
+| --- | --- |
+| [用户流程](user-workflow.md) | 图像与精灵生成请求、账户检查、筛帧与默认偏好 |
+| [动作图集流程](atlas-workflow.md) | 通过图像模型生成动作条带、提取帧并打包 |
+| [特效](effects.md) | `pixel-draw --kind effect`、`video-frames --alpha-mode brightness`、`video-loop --cycle lifetime` |
 
-## Request authoring (pipeline A inputs)
+## 架构与文件约定
 
-| Doc | Owns |
-|---|---|
-| [states-and-frames.md](states-and-frames.md) | Which states to request and how many frames each |
-| [subject-profiles.md](subject-profiles.md) | `character` vs `effect` subjects and the sparse-frame floor they set |
-| [pixel-unfake.md](pixel-unfake.md) | The `fit` / `pixel_unfake` path for pixel-art targets and jitter-free locomotion |
-| [chroma-alpha.md](chroma-alpha.md) | Choosing the chroma key and diagnosing alpha cleanup after extraction |
+| 文档 | 内容 |
+| --- | --- |
+| [运行目录契约](run-contract.md) | 阶段、参数、文件结构、筛帧网页、原子写入和并发边界 |
+| [架构](architecture.md) | 模块分工、参数来源、图格模型、帧提取和引擎清单 |
+| [动画循环比较](loop-comparison.md) | 循环产物摘要、可比较的质量指标及无法判断的情形 |
 
-## Generation (the AI steps)
+## 动作图集的输入
 
-| Doc | Owns |
-|---|---|
-| [gen.md](gen.md) | `sprite-gen gen` / `gen-set`: providers, default resolution and what a default codex that cannot run turns into, transparency strategy per provider, where every direct provider call goes (`SPRITE_GEN_<PROVIDER>_BASE_URL`) and subscription logins off (`SPRITE_GEN_LOGINS`), when a refused provider request is sent again, row usage |
-| [pixel-draw.md](pixel-draw.md) | `sprite-gen pixel-draw` (experimental): Claude Opus draws 8–48 px pixel art as a pixel grid — the inputs, the safe area, the style (`--style`), a set of up to 64 frames drawn four at a time and one motion (`--motion`), the run folder and its report, gates G1–G8, the row repair and the one redraw, the pick between candidates, Message Batches and `--resume`, re-rendering an edited `grid.txt` |
-| [logo.md](logo.md) | `sprite-gen logo`: a title logo or wordmark lettered by the model into a title screen or poster, only its lettering redrawn on a chroma key, cut out with its glow kept — the steps, files, report, text check and refusals, the key choice, the logo matte and its known limit |
-| [prompt-assembly.md](prompt-assembly.md) | What the engine adds to a still or clip prompt and when: the pieces, the 2.22.0 freeze without `--handed`, what counts as already said, and the notes on the caller's own words |
-| [video.md](video.md) | `sprite-gen video` / `video-extend` / `video-edit` / `video-resume`: stills and clips to mp4 through Grok Imagine (image-to-video, last-frame pin, references, extension, editing, asking again for an unfinished generation) with the user's own credential |
-| [video-pipeline.md](video-pipeline.md) | Pipeline B engine contract: state canvas, keyed frames, true-period and one-shot cycles, strip/GIF/WebP, a single play's root motion and its air retimed, obstacle plate painted and erased (--prop-plate), the batch, a set's directions on one sheet, a walk or run's stop |
-| [loop-review.md](loop-review.md) | Automatic loop decisions, ambiguous gait review, visual evidence and explicit cut/alignment overrides |
-| [loop-repair.md](loop-repair.md) | RIFE (its model, rife-v4.25 by default, and how to name rife-v4.6; where it runs, cost, licences, `sprite-gen rife install`, what runs without it), jump-frame repair, the flow reading (frames off a walk's way), the eased retime (a part that rushes on its way), the overlapped wrap (a part on its own beat at a two-step cut's wrap), the part pop (a hand or a foot that jumps at the wrap), the jolt index and its gate, one cycle length per direction set |
-| [frame-interpolation.md](frame-interpolation.md) | Generative in-betweens for sprite frames, recorded as a take |
-| [seamless-video-loop.md](seamless-video-loop.md) | Making a non-looping ambient clip loop forever (RIFE seam bridge) — a different job from pipeline B |
-| [face-parts.md](face-parts.md) | Face requests, face packs, talking face rules, live player, `video-face`, and `face-bake`. |
+| 文档 | 内容 |
+| --- | --- |
+| [动作与帧数](states-and-frames.md) | 选择动作、帧数和时序 |
+| [主体类型](subject-profiles.md) | `character` 与 `effect` 的有效像素门槛 |
+| [像素对齐](pixel-unfake.md) | `fit` 与 `pixel_unfake` 如何统一像素网格和动作对齐 |
+| [色键与 Alpha](chroma-alpha.md) | 选择底色并排查提取后的透明边缘 |
 
-## Curation
+## 模型生成与运动处理
 
-| Doc | Owns |
-|---|---|
-| [curation.md](curation.md) | The webview, standalone candidate view, finished-sheet editing and every `curation.json` field |
-| [breathing.md](breathing.md) | The idle-breathing post-process layer and the static-pose row recipe |
-| [locomotion-curation.md](locomotion-curation.md) | Manual selected cycles, clean GIF export |
+| 文档 | 内容 |
+| --- | --- |
+| [图像生成](gen.md) | `gen`、`gen-set`，以及提供方、账号、默认选择、透明输出和动作条带 |
+| [像素网格直绘](pixel-draw.md) | 实验性的文本模型像素直绘、批量、候选与 G1–G8 质检 |
+| [标题字生成](logo.md) | 标题字生成、色键提取、光晕与文字检查 |
+| [提示词组装](prompt-assembly.md) | 程序如何合并用户输入、构图信息、角色朝向和动作要求 |
+| [视频生成](video.md) | 生成、续写、编辑和恢复视频任务 |
+| [视频处理流程](video-pipeline.md) | 安全画布、抽帧抠像、裁剪周期、帧条带和批量输出 |
+| [循环审查](loop-review.md) | 自动循环判断、步态歧义、验证图与截取覆盖项 |
+| [循环修复](loop-repair.md) | RIFE 模型、部署、补帧、速度调整、接缝与质量门槛 |
+| [中间帧生成](frame-interpolation.md) | 在两个已有姿势之间生成候选中间帧 |
+| [环境视频无缝循环](seamless-video-loop.md) | 为完整视频制作循环接缝 |
+| [脸部组件](face-parts.md) | 脸部素材请求、说话表情、播放器和烘焙 |
 
-## Post-processing (tool group D)
+## 筛选与后期处理
 
-| Doc | Owns |
-|---|---|
-| [recolor.md](recolor.md) | Deterministic palette-swap bake, colourway pick, `variants/` and its report |
-| [engine-export.md](engine-export.md) | Aseprite-compatible export for Phaser and Flame |
+| 文档 | 内容 |
+| --- | --- |
+| [筛帧网页](curation.md) | 候选筛选、成品编辑和 `curation.json` |
+| [呼吸动画](breathing.md) | 待机呼吸层、参数与静止姿势处理 |
+| [走跑筛帧](locomotion-curation.md) | 手工选择动作周期并导出 GIF |
+| [重新配色](recolor.md) | 调色板替换、配色候选和 `variants/` 报告 |
+| [引擎导出](engine-export.md) | 提供给 Phaser 与 Flame 的 Aseprite 兼容 JSON |
 
-## Asset tools and optional scenes
+## 素材、场景和特定输入
 
-| Doc | Owns |
-|---|---|
-| [asset-tools.md](asset-tools.md) | Background recipes, repeating RGBA tiles, projected shadows, shared asset formats and motion/contact measurements |
-| [scene.md](scene.md) | Scene spec, planes, camera, lighting, measured stride application, render/inspection and output contracts |
+| 文档 | 内容 |
+| --- | --- |
+| [素材处理工具](asset-tools.md) | 平铺背景、投影、共有资产格式和接地测量 |
+| [场景](scene.md) | 图层、相机、光照、镜头和场景渲染产物 |
+| [朝向基准流程](directional-anchor-workflow.md) | 从角色图建立分方向的待机基准，再生成各方向动作 |
+| [精灵表切分](sheet-slicing.md) | 网格表分割、立绘提取和透明杂边清理 |
 
-## Specialized inputs (tool group C and direction runs)
+## 验证与发布
 
-| Doc | Owns |
-|---|---|
-| [directional-anchor-workflow.md](directional-anchor-workflow.md) | Directional / 45° rows: base → direction anchors → rows, the left-right gate |
-| [sheet-slicing.md](sheet-slicing.md) | Multi-figure grid sheets to per-cell standing cuts, the alpha haze cleanup of a transparent sheet; the `cutout` routes |
-
-## QA
-
-| Doc | Owns |
-|---|---|
-| [qa-motion.md](qa-motion.md) | Motion Continuity of an image row (Pipeline A) — the blocking judgement of a row as motion |
-
-## Runtime & process
-
-| Doc | Owns |
-|---|---|
-| [capabilities.md](capabilities.md) | `sprite-gen capabilities`: every verb and argument as one JSON line read off the CLI's parser, the providers each verb may call and be billed by, the provider address and login variables |
-| [interpreter.md](interpreter.md) | Why the project venv is the only interpreter (no global `python3`, no NumPy fallback) |
-| [rename-gate.md](rename-gate.md) | What must move together when a vocabulary word or key is renamed |
-| [release.md](release.md) | How a vX.Y.Z tag becomes a release page, the two gates (the Linux lane, every test but RIFE's; the GPU lane, RIFE's tests where a change reaches them) and the page's gates block, what the lane builds and the publisher attaches, and what stays manual |
-| [troubleshooting.md](troubleshooting.md) | Symptoms of a pipeline that is "quietly wrong", with causes and fixes |
+| 文档 | 内容 |
+| --- | --- |
+| [动作质量检查](qa-motion.md) | 判断动作连贯性与角色一致性 |
+| [命令能力清单](capabilities.md) | `sprite-gen capabilities`、参数和模型调用方式 |
+| [解释器约定](interpreter.md) | 虚拟环境与依赖定位 |
+| [改名检查](rename-gate.md) | 重命名命令、配置键或术语时必须联动的接口 |
+| [发版规范](release.md) | Git 标签、Linux 和 GPU 发布流程以及产物归档 |
+| [故障排查](troubleshooting.md) | 常见失败症状、原因和诊断方法 |

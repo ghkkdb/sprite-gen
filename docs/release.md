@@ -1,83 +1,78 @@
-# 릴리즈 — 태그를 push 하고, 레인이 빌드한 것으로 릴리즈 페이지를 낸다
+<a name="릴리즈--태그를-push-하고-레인이-빌드한-것으로-릴리즈-페이지를-낸다"></a>
+# 发版规范
 
-> Owns: How a vX.Y.Z tag becomes a release page, the gates a release passes (the Linux lane on GitHub-hosted runners, every test but RIFE's; the GPU lane on the maintainer's NVIDIA host, RIFE's tests where a change reaches them), the gates block of the release page, what the lane builds and the publisher attaches, and what stays manual · Index: [docs/README.md](README.md)
+本文说明如何用 `vX.Y.Z` 标签发布、何时运行 Linux 或 GPU 回归、构建哪些制品，以及如何记录发布门禁。参见 [文档索引](README.md)。
 
-릴리즈 페이지는 손으로 만들지 않는다. `vX.Y.Z` 태그를 push 한 뒤 `scripts/release_publish.py` 가
-그 태그의 `CHANGELOG.md` 절을 본문으로 페이지를 만든다. 사람이 `gh release create` 의 인자를
-기억할 필요가 없게 하는 것이 목적이다 — v2.5.3 이 태그·CHANGELOG·README 까지 올라간 채 릴리즈
-페이지만 빠져서, 릴리즈 목록에는 v2.5.2 가 Latest 로 남아 있었던 적이 있다.
+推送 `vX.Y.Z` 标签后，由 `scripts/release_publish.py` 从该标签对应树的 `CHANGELOG.md` 读取版本条目，生成发布页面。这样版本标签、说明和制品可以对应到同一提交。
 
-push 나 PR 마다 도는 CI 는 없고, 이 레포에는 워크플로가 없다. 릴리즈가 지나는 문은 둘이다.
+[常规 CI](../.github/workflows/ci.yml) 在推送到 `main` 或提交拉取请求时运行严格仓检与选定回归。正式发布使用下面的验证流程。
 
-- **리눅스 레인** — `scripts/linux_lane.sh`. 메인테이너가 잴 커밋의 SHA 를 넣어 손으로 시작하는 워크플로가 GitHub
-  호스트 표준 러너(ubuntu x86-64, GPU 없음)에서 돌린다 — [aldegad/sprite-gen-lane](https://github.com/aldegad/sprite-gen-lane)
-  의 `linux-lane.yml` 이다. 그 레포는 공개 클론으로 커밋을 받을 뿐 비밀값도, 잡 토큰의 권한도 없다. RIFE 의
-  시험을 뺀 모든 시험을 릴리즈마다 돌고, wheel·sdist 를 빌드한다.
-- **GPU 레인** — `scripts/cuda_lane.py`. 메인테이너의 NVIDIA GPU 호스트에서 RIFE 의 시험(`real_rife`, `torch_rife`, `rife_pinned`)을
-  돈다. 바뀐 파일이 그 시험에 닿는 릴리즈에서만 돌고(`scripts/release_gates.py` 의 표, 아래 "무엇이 바뀌면 GPU 레인이
-  도나"), 돌지 않은 릴리즈는 릴리즈 페이지에 그렇게 적힌다(아래 "Gates 칸").
+- **Linux 发布流程**使用 `scripts/linux_lane.sh`，针对维护者指定的提交运行在 Ubuntu x86-64 托管主机上。 [外部发布工作流](https://github.com/aldegad/sprite-gen-lane) 的 `linux-lane.yml` 通过公开克隆获取源码，每次发布运行完整非 RIFE 测试，并构建 wheel 与 sdist。
+- **GPU 发布流程**使用 `scripts/cuda_lane.py`，在维护者的 NVIDIA 主机验证 RIFE，包括 `real_rife`、`torch_rife` 和 `rife_pinned`。根据 `scripts/release_gates.py` 判断当前变更是否涉及 GPU 验证，并将运行或跳过的依据写入发布页的门禁记录。
 
-페이지를 내는 기계는 아무것도 빌드하지 않고 레인이 만든 것을 붙인다.
+发布页面附带验证流程产出的制品。
 
-## 리눅스 레인 — 몫 여섯을 나란히
+<a name="리눅스-레인--몫-여섯을-나란히"></a>
+## Linux Lane - 六个商并排
 
-워크플로의 한 실행은 `suite` 잡 여섯이다. 잡마다 `scripts/linux_lane.sh --shard K/6` 로 시험의 한 몫을 돈다:
-`tests/conftest.py` 가 시험마다 그 id 의 sha256 으로 몫 하나에 넣으므로, 여섯 몫을 합치면 모든 시험을 한 번씩
-돈다(`tests/release/test_fast_bundle.py` 가 본다). 잡 안에서는 그 몫을 러너의 프로세서마다 나눠 돈다(pytest-xdist,
-`pytest -n auto --dist loadfile`). 파일째 한 일꾼에 주므로, 모듈이 한 번 만들어 여러 시험이 읽는 것(모듈
-픽스처)은 몫마다 한 번 만든다. 그것이 몇 분짜리면(얼굴 팩) 그 모듈에 `one_share` 표시를 달아 모듈째 한 몫에 둔다:
-그러면 한 실행에 한 번 만든다. 일꾼마다 따로 만들면 일꾼 수만큼, 그것도 저마다 모든 프로세서로 만든다(네 일꾼이
-한꺼번에 만든 몫에서는 저마다 5분을 넘겼다). 같은 실행의 여섯 `suite` 잡이 모두 초록이면(뒤따르는 `verdict` 잡도 초록이다) 그 커밋은 리눅스
-레인을 통과한 것이다. 몫이 넷일 때는 얼굴 팩을 맡은 몫이 느린 러너에 걸리면 벽시계가 10분에 닿았다(9분 56초). 그래서 여섯으로
-나눈다. `-f artifact=true` 로 돌리면 여섯 몫이 모두 통과한 뒤 `package` 잡이 그 커밋을 패키징한다(아래
-"한 묶음" 4).
+该工作流的一项执行是六个 `suite` 作业。 每个作业都使用 `scripts/linux_lane.sh --shard K/6` 进行测试的一部分：
+由于 `tests/conftest.py` 每次测试都将 ID 的 SHA256 的一份份额添加到每个测试中，六个份额的总和一次。
+转（`tests/release/test_fast_bundle.py` 手表）。 在作业中，份额由跑步者的处理器（pytest-xdist，
+`pytest -n auto --dist loadfile`）。 因为它是给文件中的一个工作者，所以模块被制作一次并通过几个测试（模块）读取
+固定装置）每股制作一次。 如果只是几分钟（face pack），在该模块上放置一个`one_share`标记并将其放在模块的一个配额中：
+然后，它是一次运行一次。 如果您为每个工人单独制作，您可以与每个处理器（您的工人，与工人的数量一样多）制作它。
+他们每个人都花了超过 5 分钟的时间来获得他们一次所做的分享）。 如果同一运行中的所有六个 `suite` 作业都是绿色的（在 `verdict` 的杂项中为绿色），则提交是 Linux。
+它穿过车道。 当您有四份分享时，当您被慢跑者（9 分 56 秒）抓住时，挂钟会在 10 分钟内到达。 所以到六
+共享 如果您使用 `-f artifact=true` 运行它，所有六个共享都已通过，`package` 作业打包提交（下图）。
+“一捆”4）。
 
-레인은 RIFE 가 닿는 곳이 하나도 없는 상태로 돈다: `SPRITE_GEN_RIFE` 가 설정돼 있거나 PATH 에 rife-ncnn-vulkan 이
-있으면 시작하지 않고, 엔진이 찾는 사용자 데이터 디렉터리를 비운다. 그래서 `real_rife`·`torch_rife` 가 붙은 시험은
-그 이유로 건너뛰고, `rife_pinned` 가 붙은 시험은 건너뛰지 않고 바이너리 호출 0 으로 고정된 채 돈다. 러너에는 GPU 가 없어, 그 시험들을 CPU 의 Vulkan 드라이버(Mesa llvmpipe)에서 돌리던 때는 그것이
-한 실행의 거의 전부를 차지했다.
+车道在没有任何 Fire 触摸的情况下运行：设置了 `SPRITE_GEN_RIFE` 或将 rife-ncnn-vulkan 设置为路径。
+如果您没有启动，请清空引擎正在查找的用户数据目录。 所以，用 `real_rife`·`torch_rife` 进行测试
+出于这个原因，使用 `rife_pinned` 的测试不会跳过，而是以二进制调用 0 为固定。 跑步者没有GPU，当从CPU的Vulkan驱动程序（Mesa llvmpipe）运行这些测试时，就是这样
+它几乎占用了所有一次运行。
 
-`scripts/linux_lane.sh` 는 `pytest` 호출마다 `--full` 을 전달해 모든 시험을 실행한다(GPU 레인도 같다). 일반
-`pytest` 실행은 `pyproject.toml` 에 등록된 `slow` 표시 시험을 `tests/conftest.py` 가 실행 대상에서 제외하는 빠른
-묶음이다. 그러니 빠른 묶음이 건너뛰는 시험(`slow`)은 리눅스 레인이 돌고, RIFE 의 시험은 GPU 레인이 돈다 — 표시만
-붙고 어느 문에서도 돌지 않는 시험은 없다. `tests/release/test_fast_bundle.py` 는 레인의 각 `pytest` 호출에
-`--full` 이 있는지 확인한다.
+`scripts/linux_lane.sh` 通过为每个 `pytest` 调用传递 `--full` 来转发所有测试（对于 GPU 通道也是如此）。 一般
+`pytest` 执行是 `pyproject.toml` 注册在 `slow` 标记测试 `tests/conftest.py` 从执行目标中快速排除
+这是一个捆绑。 因此，Quick Bundle Skipping 测试 (`slow`) 在 Linux 通道上运行，而 Rife 的测试仅由 GPU 通道运行 - 仅标记。
+没有连接的测试，并且不会在任何门上运行。 `tests/release/test_fast_bundle.py` 通话中 `pytest`
+检查是否有 `--full`。
 
-같은 픽셀이라도 zlib 차이로 리눅스와 macOS에서 PNG 파일 바이트가 달라 macOS에서 파일 바이트를 재서 박은 시험이 리눅스 레인에서 아무것도 안 바뀐 채 실패한 적이 있으므로, 기계 사이에 고정하는 sha256 값은 출력 파일의 바이트가 아니라 `tests/picture_digest.py`의 `picture_digest`를 써서 디코딩한 그림(모든 프레임을 RGBA로 디코딩한 픽셀과 각 프레임의 크기, 프레임 개수)으로 박는다. 손실 압축 파일(JPEG, 손실 WebP)은 디코더 빌드에 따라 픽셀도 달라질 수 있으니 값을 박지 말고 같은 실행 안에서 만든 짝과 비교한다.
+即使是相同的像素，Linux 和 macOS 中的 PNG 文件字节之间的差异也不同，因此在 macOS 中对数据字节的测试失败，而没有改变 Linux 通道中的任何内容。 它不是字节，而是 `tests/picture_digest.py` 的 `picture_digest`，并将所有帧放入解码的图片中（所有帧以 RGBA 解码和每帧大小，以及帧数）。 压缩文件的丢失（jpeg，丢失webp）也可以根据解码器的构建更改像素，因此不要将其值与您在同一运行中创建的对进行比较。
 
-실제 rife-ncnn-vulkan 을 돌리는 시험은 `real_rife` 표시를 단다(`pyproject.toml` 이 등록하고,
-`tests/conftest.py` 가 RIFE 를 못 찾으면 그 표시가 붙은 시험을 건너뛴다). 리눅스 레인(`--rife-unmeasured`)에서는
-그 시험들이 이 이유로 건너뛰고, GPU 레인은 `sprite-gen rife install`(그 확인 프레임)과 스위트 전체에서
-`real_rife`, `torch_rife`, `rife_pinned` 가 붙은 시험(`pytest --full -m "real_rife or torch_rife or rife_pinned"`)을
-돈다 — 하나라도 건너뛰거나, 표시된 시험이 없으면 실패다. 그래서 새 실제-RIFE 시험은 표시만 붙이면 GPU 레인이 저절로
-걷는다. 바이너리의 호출 수를 `as_pinned` 로 고정하는 시험은 `rife_pinned` 를 단다. 그 시험은 바이너리를 못 찾으면
-호출 0 으로 고정되어 건너뛰지 않고 통과하므로(리눅스 레인), 바이너리의 호출 수는 GPU 레인에서만 잰다.
-`as_pinned` 에 닿는 시험(본문에서든 모듈의 도우미나 픽스처를 거쳐서든)마다 그 표시가 있는지, 표시가 붙은
-시험마다 `as_pinned` 에 닿는지를 `tests/release/test_rife_pinned.py` 가 본다.
+实际的 rife-ncnn-vulkan 测试显示 `real_rife` 标记（由 `pyproject.toml` 注册，
+如果 `tests/conftest.py` 找不到 rife，请跳过该标记的测试）。 在 Linux 通道 (`--rife-unmeasured`)
+出于这个原因跳过测试，GPU 通道是 `sprite-gen rife install`（该确认帧）和整个套件。
+使用 `real_rife`、`torch_rife` 和 `rife_pinned` (`pytest --full -m "real_rife or torch_rife or rife_pinned"`) 进行测试
+TURN - 跳过 1，如果没有标记测试，则失败。 所以新的实数检验是靠自己的，如果你只是打个分，GPU 通道就会自发。
+walk 测试用 `as_pinned` 修复二进制中的调用次数，放在 `rife_pinned` 上。 如果测试没有找到二进制
+由于调用固定为 0 并通过不跳过（Linux 通道），因此对二进制的调用次数仅由 GPU 通道测量。
+对于每个达到 `as_pinned` 的测试（无论是在文本中还是通过模块的帮助程序或夹具），都有一个标记，并且
+每次考试 `as_pinned` 触摸 `tests/release/test_rife_pinned.py` 我们走吧
 
-컷의 기본 채움(`--fill-held auto`)으로 바이너리에 닿고 CPU 의 Vulkan 드라이버에서 기본 120 s 제한을 넘길 만큼 자주 실행하는 시험은 `real_rife` 표시 여부와 관계없이 긴 바이너리 시험처럼 `@pytest.mark.timeout(900)` 과 바이너리 호출 수 주석을 달고 `tests/conftest.py` 의 `as_pinned` 로 요청하는 RIFE 실행 수를 모델별로 고정한다(바이너리를 못 찾으면 호출 수를 0 으로, 즉 호출이 없는 것으로 고정하며, 이는 이전에 `rife_located()` 가 거짓일 때와 같다). `as_pinned` 는 고정값을 int 로 받으면 정확한 수로, `(floor, top)` 쌍으로 받으면 양 끝을 포함하여 floor 부터 top 까지로 고정하고, 고정값은 모델 이름을 키로 한 dict 로 모델별로 주거나 모든 모델에 같게 줄 수 있으며, 이 읽기 방식은 `tests/release/test_rife_pins.py` 가 고정한다. rife-v4.6 은 전처럼 정확한 수로 고정하고, rife-v4.25 만 두 끝 사이로 고정하며, 다른 모델에 쌍을 주면 ValueError 로 거부한다. 전에는 rife-v4.25 를 고정값 이하로만 고정했는데, 보간을 건너뛰는 변경(호출이 없거나 너무 적은 경우)도 그대로 통과한다는 검토 지적이 있어 지금은 하한과 상한 사이로 고정한다. 하한은 어느 프레임도 다른 분수에서 다시 만들지 않을 때 컷이 하는 호출 수로, 컷이 요청하는 프레임 하나마다 제때에 한 번씩 요청하는 두 번의 호출이다. 상한은 Apple GPU 와 llvmpipe(CPU 의 Vulkan 드라이버, 전에 리눅스 레인이 RIFE 를 돌리던 곳)에서 잰 수 가운데 큰 쪽이다. GPU 레인의 NVIDIA Vulkan 에서 잰 수는 아직 이 상한에 들어 있지 않다: GPU 레인이 `rife_pinned` 시험을 돌 때 재어, 넘는 건은 그 수로 상한을 고친다. rife-v4.25 를 범위로 두는 까닭은 증강 없이 float16 으로 실행하여 프레임이 GPU 의 연산에 따라 달라지고, 그에 따라 거부되어 다른 분수에서 다시 만드는 프레임도 달라지기 때문이다. 하한은 컷이 요청하는 프레임을 세는 것이지, 채우려고 나선 유지 구간의 모든 셀을 세는 것이 아니다. 다시 시도할 분수가 남지 않은 채 거부된 프레임은 그 구간의 채움을 끝내며, 네 건에서는 그래서 컷이 셀마다 한 프레임씩 만들 때보다 바이너리를 적게 호출한다. 고정된 35 건을 두 기계에서 실행하여 그 중 24 건이 바이너리에 닿았고, 모든 건에서 두 기계가 같은 수의 프레임을 제때에 요청하여 하한은 건마다 하나의 수이며, 합성 걷기 하나에서 바이너리가 Apple GPU 에서는 8 번, llvmpipe 에서는 10 번 호출된 것 외에는 두 기계의 수가 같았고, 24 건 중 9 건은 어느 프레임도 다시 만들지 않아 하한과 상한이 같으므로 정확한 수로 고정되며, rife-v4.6 은 잰 모든 기계에서 수가 같았다. 바이너리를 몇 번만 실행하고 기본 제한 안에서 여유 있게 끝나는 시험은 둘 다 두지 않는다. 고정의 목적은 그대로다. CPU 의 Vulkan 드라이버에서는 실행 하나에 몇 초씩 걸리므로, 실행을 더 요구하는 변경이 시간 초과가 아니라 호출 수에서 걸린다. 지금은 프레임을 더 적게 요청하는 변경도 호출 수에서 걸린다.
+切割的基本填充（`--fill-held auto`) 达到足够频繁地运行以超过 CPU 的 Vulkan 驱动程序的默认 120 S 限制的二进制和测试。 `real_rife` 就像一个长的二进制测试，无论是否 `@pytest.mark.timeout(900)` 并注释二进制调用的数量 `tests/conftest.py` 关系 `as_pinned` 模型请求的 rife 执行次数由 model 固定（如果没有找到二进制，则调用数设置为 0，即没有调用，这是以前的调用 `rife_located()` 和假的时候一样）。 `as_pinned` 如果以 int 形式接收到固定值，则正确的数字为 `(floor, top)` 成对接收时，从底层固定到顶端，包括两端，固定值可以给每个模型，也可以作为模型名称的字典作为关键字给所有模型，这种读取方法是 `tests/release/test_rife_pins.py` 是固定的。 rife-v4.6 与以前一样用正确的数字固定，并且 rife-v4.25 它固定在两端之间，如果一对被赋予另一个模型，它会被 ValueError 拒绝。 以前，盛行v4.25 我将其固定在固定值之下，但有一个复习点，即它通过了跳过插值的更改（如果没有调用或太少），因此它现在固定在下限和上限之间。 下限是在另一个分数中没有重新创建帧时，剪切发出的呼叫次数，并且它是两次对切割请求的帧请求一次的调用。 上限是 Apple GPU 和 llvmpipe（CPU 的 Vulkan 驱动程序，Linux 通道用于运行 rife）测量的最大数量。 由 GPU 通道的 NVIDIA Vulkan 测量的数字尚未达到此上限：GPU 通道 `rife_pinned` 当您通过测试时，您测量并超过一个数字，上限将用该数字进行校正。 rife-v4.25 作用域的原因是帧是用float16执行的，没有扩充，所以帧根据GPU的操作而改变，并相应地拒绝帧，在其他分数中重新创建的帧也是不同的。 下限计算切割请求的框架，而不是螺旋保持部分中的所有单元来填充。 一个已被拒绝的框架，没有剩余部分来完成部分填充，因此在四种情况下，剪切调用的二进制文件比每个单元格创建一帧时更少。 修复了 35 个案例在两台机器上运行，其中 24 台达到二进制，在所有情况下，两台机器及时请求相同数量的帧，因此下限是每种情况下的 1 个，在 1 个合成步行中，Apple GPU 中的二进制是 8。 在llvmpipe中，除了被称为10次的机器之外，两台机器的数量是相同的，24个案例中有9个没有重新创建任何帧，因此下限和上限相同，因此正确的数量是固定的，rife-。v4.6 这个数字等于所有被测量的机器。 他们只运行几次二进制文件，并且没有在基本范围内以悠闲结束的方式结束的两个测试。 固定的目的保持不变。 由于 CPU 的 Vulkan 驱动程序需要几秒钟的时间进行一次运行，因此需要更多执行的更改不是超时，而是调用次数。 现在需要更少帧的更改还需要调用数量。
 
-RIFE 의 torch 백엔드(`SPRITE_GEN_RIFE_BACKEND=torch`, docs/loop-repair.md 1절)를 돌리는 시험은
-`torch_rife` 표시를 단다(`pyproject.toml` 이 등록한다). `tests/conftest.py` 는 PyTorch 가 import 되지
-않거나, `rife.locate_model()` 이 모델을 못 찾거나, `SPRITE_GEN_RIFE_DEVICE` 가 이름 댄 장치가
-없으면(기본 cuda 인데 CUDA 가 없으면) 그 표시가 붙은 시험을 건너뛴다. 리눅스 레인은 PyTorch 를 깔지 않고, 이
-시험들은 GPU 레인이 CUDA 로 돈다. `real_rife` 와 `torch_rife` 가 함께 붙은 시험(같은 기계의 바이너리와 torch 판의
-판정 비교)도 GPU 레인이 두 백엔드를 나란히 두고 돈다. 리눅스 레인에서는 `torch_rife` 가 붙은 시험도 RIFE 때문에
-건너뛸 수 있는 것으로 친다. `tests/release/test_lane_rife_collection.py` 의 표시 검사도 두 표시를 같이 받는다.
+测试翻转Rife的火炬后端（`SPRITE_GEN_RIFE_BACKEND=torch`，docs/loop-repair.md 1）
+`torch_rife` 被标记（`pyproject.toml` 寄存器）。 `tests/conftest.py` 并不意味着 PyTorch 是导入的
+不要，或 `rife.locate_model()` 找不到这个模型 `SPRITE_GEN_RIFE_DEVICE` 去名字
+如果它不存在（默认 CUDA，但如果没有 CUDA），请跳过该标记的测试。 Linux 通道不安装 PyTorch，
+测试在 GPU 通道上使用 CUDA 运行。 将 `real_rife` 和 `torch_rife` 一起测试（同一机器和火炬板的二进制文件）
+判断比较）也由 GPU 通道并排运行。 在Linux Lane中，使用`torch_rife`进行测试也是因为Rife。
+这是可以跳过的东西。 `tests/release/test_lane_rife_collection.py` 的显示测试也接收到两个指示。
 
-표시 없이 RIFE 가 없을 때 건너뛰거나 모이지 않는 시험은 두 레인 어느 쪽도 재지 않는다. 그래서 리눅스 레인은
-시험을 `pytest --full --rife-unmeasured` 로 돌리고, 그 실행에서 건너뛴 것마다 — skip 표시로든, fixture 나 시험
-본문에서든, 파일째 import 에서든 — `tests/conftest.py` 가 `real_rife`·`torch_rife` 표시를 본다. 표시가 없고, 같은
-파일의 `NOT_RIFE_SKIPS` 가 RIFE 가 아닌 이유(레인이 주지 않는 입력)로 건너뛴다고 이름 대지도 않았으면, 그 결과를
-실패로 바꿔 시험의 이름을 댄다. RIFE 가 없으면 아예 모이지 않는 시험은 그 실행에 보이지 않으므로,
-`tests/release/test_lane_rife_collection.py` 가 스위트를 RIFE 가 있는 척하는 대역을 둔 채 한 번, 없는 채 한 번 모아,
-모이는지나 skip 표시의 판정이 갈리는 시험마다 표시를 요구하고 없으면 그 이름을 대고 실패한다.
+在没有 rife 时不跳过或收集的测试不会通过任何一条车道测量。 所以Linux通道
+将考试转到 `pytest --full --rife-unmeasured`，并在执行时跳过所有内容——无论是跳过标记、夹具还是测试
+在主文本或文件导入中 — `tests/conftest.py` 看到 `real_rife`·`torch_rife` 显示。 没有标记，同样
+如果文件的 `NOT_RIFE_SKIPS` 没有 rife，并且由于某个原因（通道未给出的输入）未跳过该名称，结果就是结果。
+转换为失败并给出测试名称。 既然没有盛行的测试是看不见的，
+`tests/release/test_lane_rife_collection.py` 收集一次，带一个假装有 rife 的带，收集一次，
+，或跳过指示 每次测试都需要一个指示，如果不是 名字失败了。
 
-## GPU 레인 — RIFE 의 시험을 NVIDIA 호스트에서
+<a name="gpu-레인--rife-의-시험을-nvidia-호스트에서"></a>
+## GPU 通道 — 来自 NVIDIA 主机
 
-`scripts/cuda_lane.py` 는 메인테이너의 NVIDIA GPU 호스트에서 RIFE 의 시험을 돈다: 바이너리는 그 호스트의 Vulkan
-으로, torch 판은 CUDA 로. 표준 라이브러리만 쓴다. `pack` 은 한 기계에서, 나머지는 호스트에서 돌고, 호스트에서의
-호출 하나하나는 원격 장비를 잡아 두는 10분 안에 끝난다:
+`scripts/cuda_lane.py` 的 RIFE 测试 对维护者的 NVIDIA GPU 主机进行 RIFE 测试：二进制是主机的 Vulkan
+，火炬版本是CUDA。 仅使用标准库。 `pack` 在一台机器上运行，其余来自主机，并且每个来自主机的
+呼叫都在 10 分钟内完成以保存远程设备：
 
 ```bash
 # safedeps 가 있는 기계에서, 잴 커밋을 체크아웃한 트리(커밋되지 않은 변경이 없는)로
@@ -89,276 +84,285 @@ python -I <디렉터리>/cuda_lane.py test --pack <디렉터리> --alone <시험
 python -I <디렉터리>/cuda_lane.py verdict --pack <디렉터리> --chunks N
 ```
 
-GPU 레인은 손으로만 시작한다. 이 레포에는 워크플로가 없고, 이 레포와 aldegad/sprite-gen-lane 어디에도 자체
-러너(self-hosted runner)가 없다. 호스트에서 도는 것은 메인테이너가 잴 커밋을 체크아웃해 `pack` 한 디렉터리뿐이므로,
-바깥 사람의 PR 이나 포크가 이 호스트에서 코드를 돌리게 할 길이 없다.
+GPU 流程由维护者手动启动。常规 CI 使用托管运行器，GPU 主机通过维护者准备的 `pack` 目录接收验证输入。
 
-목록은 호스트가 깔 패키지 전부를 한 줄에 하나씩 `이름==버전 --hash=sha256:<값>` 으로 적은 것이다(백슬래시로 줄을
-이어도 된다). 트리의 `[dev]` 와 PyTorch 2.13.0 CUDA 판의 의존성 닫힘을 호스트의 플랫폼과 Python 3.14 에 맞춰
-적는다. 리눅스 호스트라면 PyPI 의 `torch==2.13.0`(리눅스 휠이 CUDA 13 판이다)을, 윈도우 호스트라면 PyTorch cu130
-인덱스의 `torch==2.13.0+cu130` 을 적는다(PyPI 의 윈도우 휠은 CPU 판이다). PyPI 에 없는 휠은 `--wheels`
-디렉터리에 둔다.
+列表是一行中所有包的列表在 `이름==버전 --hash=sha256:<값>` 中，一一（反斜杠也可以是
+可以跟随）。 的树 `[dev]` 和 PyTorch 2.13.0 CUDA的依赖关闭主机的平台和Python 3.14 符合它
+如果你是linux主机，pypi的 `torch==2.13.0`（Linux 轮子是 Cuda 13 版本），如果你是 Windows 主机，PyTorch CU130
+索引写下 `torch==2.13.0+cu130`（PyPI 的窗口轮是 CPU版本）。 不在 PyPi 中的车轮放置在 `--wheels`
+目录中。
 
-`pack` 은 목록의 패키지마다(PyTorch 는 로컬 꼬리표를 뗀 버전으로), 그리고 `--host-spec` 마다(호스트가 레인을 위해
-목록 밖에서 까는 것, 예를 들어 윈도우에서 python.org 의 NuGet 패키지를 풀어 쓰는 Python 이면
-`nuget:python@3.14.10`) `safedeps check` 를 돌린다. 그 버전 그대로 `clean` 이나 `already_approved` 가 아닌 답,
-끝나지 못한 검사(`error`, `check_did_not_finish`), 돌지 못한 safedeps 는 그 자리에서 `pack` 을 멈추고, `pack` 은
-아무것도 쓰지 않는다 — 그러면 호스트가 깔 것이 없다. 모든 검사가 통과해야 HEAD 의 트리(`git archive`),
-`SOURCE_SHA`, 검사한 목록(`requirements.txt`), 검사마다의 답(`checks.json`), 그 커밋의 `cuda_lane.py` 를 쓴다.
-`prepare` 는 `checks.json` 에 목록의 줄마다 통과한 검사가 없거나 목록이 검사한 것과 다르면 아무것도 만들지 않고
-멈춘다. 두 멈춤은 `tests/release/test_cuda_lane.py` 가 본다. 시험이 영상을 쓰고 읽는 도구가 없을 때도 아무것도 만들지
-않고 멈춘다: 리눅스 레인처럼 `ffmpeg` 와 libwebp 1.5 이상의 `img2webp`(`-exact` 가 있는 것)가 PATH 에 있어야 한다.
-`--tools <디렉터리>` 를 주면 그 디렉터리를 PATH 맨 앞에 두고 `prepared.json` 에 적어 토막마다 같게 쓴다. 그러면 호스트의
-PATH 를 바꾸지 않고 레인의 디렉터리 안에 둔 도구로 돈다. 찾은 도구의 경로와 `ffmpeg -version` 첫 줄은
-`prepared.json` 과 `run.json` 의 `tools` 에 남는다.
+`pack` 在列表的每个包上（pytorch 是一个本地标记，每个 `--host-spec`（主机）
+折叠在列表之外，用于 例如，如果它是 Python 在 Windows 上解压 python.org 的 NuGet 包，则
+`nuget:python@3.14.10`) 转动 `safedeps check`。 答案不是 `clean` 或 `already_approved`，而是
+未完成的测试（`error`, `check_did_not_finish`)，以及没有打开现场的安全 `pack` 停止， `pack` 银
+- 那么主机就没有任何安装了。 所有测试都必须通过头树 (`git archive`),
+`SOURCE_SHA`，检查列表（`requirements.txt`），每个测试的答案（`checks.json`）和该提交的`cuda_lane.py`。 写
+`prepare` 是 `checks.json` 如果列表中的每一行都没有通过检查，或者列表与测试不同，则不会创建任何内容。
+停止两个暂停 `tests/release/test_cuda_lane.py`。 当您没有编写和读取
+停止者：`ffmpeg`和libwebp 1.5或更高的`img2webp`（带`-exact`）应该是
+如果你给`--tools <디렉터리>`，目录是在`prepared.json`写的，每个piec的目录都是一样的。 然后是主机
+它使用放置在 Lane 目录中的工具运行，而无需更改路径。 找到的工具的路径和 `ffmpeg -version` 的第一行
+它保留在 `prepared.json` 和 `run.json` `tools` 中。
 
-`prepare` 는 리눅스 레인이 깨끗한 클론에 까는 것처럼 Python 3.14 의 새 가상 환경을 짓는다. 목록의 휠을 해시를
-확인하며 받고, 받은 파일만으로 깔고, 트리를 `pip install -e "src[dev]"` 로(더 받는 것 없이) 깔고, `pip check` 를
-돌리고, RIFE 를 `sprite-gen rife install` 로(바이너리와 모델, 그 확인 프레임은 호스트의 Vulkan 에서 바이너리로)
-실행의 디렉터리에 둔다. 윈도우는 긴 경로를 켜지 않은 곳에서 260자 이상인 경로를 쓰지 못하고, PyTorch
-2.13.0+cu130 휠에는 173자인 이름이 있다. 그래서 `prepare` 는 휠이 쓰는 가장 긴 경로가 가상 환경 아래에 들어가지
-않으면 깔기 전에 멈추고 몇 자를 줄여야 하는지 말한다. 호스트의 설정은 바꾸지 않고 디렉터리의 경로를 짧게
-잡는다(예를 들어 `<드라이브>:\<짧은 이름>\<SHA 앞 7자>`). 그리고 호스트의 GPU 에서:
+`prepare` 为 Python 3.14 构建了一个新的虚拟环境，就像 Linux 通道在干净的克隆上传播一样。 哈希列表的轮子
+我检查，接收，仅使用接收到的文件安装，使用`pip install -e "src[dev]"`安装树（不接收更多），以及`pip check`
+转为`sprite-gen rife install`（二进制和模型，确认帧是主机的Vulkan到二进制）
+把它放在执行目录中。 Windows 无法在长路径未打开的地方使用 260 个字符或更多字符，并且 PyTorch
+2.13.0+CU130 轮子的名称有 173 个字符。 所以 `prepare` 不适合轮子在虚拟环境下使用的最长路径。
+否则，它会在铺设之前停下来告诉你需要缩短多少个字符。 在不更改主机设置的情况下缩短目录的路径。
+抓住它（例如，`<드라이브>:\<짧은 이름>\<SHA 앞 7자>`）。 在主机的 GPU 上：
 
-- `nvidia-smi` 로 GPU 와 드라이버를, PyTorch 로 CUDA 를 확인한다(PyTorch 가 GPU 를 찾지 못하면 실패다).
-- 설치의 확인 프레임을 CUDA 로 만든다(`sprite-gen rife install --backend torch`, `SPRITE_GEN_RIFE_DEVICE=cuda`).
-- `real_rife`, `torch_rife`, `rife_pinned` 가 붙은 시험 전부를 모은다(`pytest --collect-only`). 표시된 시험이 없으면 실패다.
-  모은 것과 지금까지가 `prepared.json` 과 `logs/` 에 남는다.
+- 使用 `nvidia-smi` 检查 GPU 和驱动程序，并使用 PyTorch 检查 CUDA（如果 PyTorch 未能找到 GPU，则失败）。
+- 将安装的确认框放入 CUDA (`sprite-gen rife install --backend torch`, `SPRITE_GEN_RIFE_DEVICE=cuda`)。
+- 收集所有使用 `real_rife`、`torch_rife` 和 `rife_pinned` 的测试 (`pytest --collect-only`)。 如果没有标记的测试，则是失败。
+  收集到目前为止仍在 `prepared.json` 和 `logs/` 中。
 
-시험은 토막으로 돈다. `test --chunk K/N` 은 모은 시험 가운데 몫 K 를(`pytest --shard K/N`, 리눅스 레인이 쓰는 그
-나눔) 돈다: 바이너리는 `prepare` 가 깐 것(`SPRITE_GEN_RIFE`)으로, torch 판은 CUDA 로, 둘이 함께 붙은 시험은 두
-백엔드를 나란히 두고. 하나라도 실패하거나 건너뛰면 그 토막은 실패다. 토막은 예산(기본 540초) 안에 끝나야 하고,
-넘으면 토막이 띄운 프로세스까지 모두 멈추고 실패로 남는다. 어떤 부하에서든 넘으면 넘은 것이다. 그때는 그 토막을 예산 너머로 민 시험을 혼자 돌리고(아래 "혼자 도는 시험") 같은 N 으로 처음부터 다시 나눈다. 토막마다
-무엇을 어떻게 돌았는지(pytest 의 `--junitxml` 에서 읽은 시험마다의 결과와 시간)를 `chunk-K-of-N.json` 에 통과든
-실패든 남기고, 같은 토막은 한 번만 돈다. 시험 하나가 토막 예산 안에 들 수 없으면 그 시험을 이름으로
-남긴다(`--leave`, 나눔의 모든 토막에 같은 것을): pytest 가 그것을 빼고, 토막의 기록이 그 이름을 적는다. 토막이
-남긴 시험은 혼자 돌 수 있다(`test --alone <시험>`, 자기 기록 `alone-<이름>.json`). 혼자 도는 판은 한도(`--limit`,
-주지 않으면 예산)까지 재고, 넘으면 멈추고 실패다. 예산은 하나(540초)이고, 한도는 혼자 도는 판의 시간을 끝까지 재는
-재기 한도이지 받아들인 예산이 아니다. 컷 통째여야만 뜻이 있어 예산 안에 들지 않는 시험은 빼지 않고 이렇게 돌리고, 잰
-시간을 그대로 남긴다. 시험이 바이너리 호출 수를
-pytest 속성 `rife_calls` 로 남기면(`request.node.user_properties`) 기록이 그것도 적는다. 토막이든 혼자든 시험을
-돌릴 때마다 이번 판의 조각 폴더(`CUDA_LANE_PIECES`, 디렉터리의 `pieces/`)와 판의 표식(`CUDA_LANE_RUN`, 커밋과
-`prepared.json` 의 sha256)을 건네고, 기록에 시작과 끝 시각(`began`, `ended`)을 적는다. 조각으로 나눠 도는 시험이
-그 폴더에 조각을 두고, 이어 읽는 시험이 같은 표식의 조각만 읽는다(아래 "혼자 도는 시험").
-`verdict --chunks N` 은 그 나눔의 토막 1..N 이 모두 pack 의 커밋에서 `prepare` 가 지은 환경으로 통과했고, 같은
-시험을 남겼고, 혼자 돈 시험마다 그 남긴 것 가운데 하나이며 같은 커밋과 환경에서 통과했고, 조각을 이어 읽는 시험(읽은
-조각을 pytest 속성 `joined_from` 으로 남긴다)마다 혼자 돌았고 그 조각이 모두 혼자 돌아 끝난 뒤에 시작했고, 남긴
-것 밖의 모은 시험 전부를 한 번씩 돌았을 때만 `run.json` 을 쓴다. 거기에 예산 안에서 돈 시험 수와 예산을 넘겨 혼자 돈 시험 수를 따로,
-혼자 돈 시험(시간, 호출 수)과 돌지 않고 남은 시험, 토막들이 말한 혼자 돌 후보를 적는다.
-시험을 남긴 실행으로 내는 릴리즈는 그 까닭을 `--gpu-unmeasured` 로 준다(아래 "Gates 칸"). 이 검사들은
-`tests/release/test_cuda_lane.py` 가 본다.
+测试变成碎片。 `test --chunk K/N` 是收集的测试（`pytest --shard K/N`，是Linux rain编写的）所使用的一种。
+共享）转：二进制由`prepare`（`SPRITE_GEN_RIFE`）制作，火炬版本为CUDA，两项测试一起是两个。
+将后端并排放置。 如果连一个失败或跳过，片段就是失败。 切割必须在预算内完成（基数为 540 秒）。
+如果你越过，即使是片段浮动的过程也会停止并仍然失败。 它超越了任何下属。 那时，测试被翻转过预算，测试是单独运行的（下面的“单独测试”），从一开始就再次划分相同的N。 每一件
+（pytest）它是什么以及如何转动的 `--junitxml` 每次测试的结果和时间 `chunk-K-of-N.json` 要么通过
+即使失败，同一个片段也只转动一次。 如果一项测试不能在削减预算中，则测试在名称中。
+离开（`--leave`，所有共享的片段中相同）：pytest 减去它，片段的记录写下名字。 切片
+留下的测试可以单独运行（`test --alone <시험>`，磁记录`alone-<이름>.json`）。 循环板是极限（`--limit`，
+如果你不给它，这取决于预算），如果它结束了，它就会停止并失败。 预算仅为 1（540 秒），并测量极限，直到单独运行的盘子结束。
+这是恢复限制，而不是公认的预算。 整个剪辑有意义，所以我不进行不符合预算的测试，我像这样运行它
+按原样留出时间。 测试计算二进制调用的数量
+如果您离开 PyTest 属性 `rife_calls` (`request.node.user_properties`)，则记录也将被写入。 测试它是一块还是自己
+每次转动它时，此板的片段文件夹（`CUDA_LANE_PIECES`，目录的 `pieces/`）和板的标记（`CUDA_LANE_RUN`，COMMIT 和
+SHA256 的 `prepared.json`，并在记录上写入开始和结束时间（`began`、`ended`）。 分成几块的测试
+将一块放在该文件夹中，并仅读取相同标记的片段（“测试单独转动”）。
+`verdict --chunks N` 经过 `prepare` 在所有 1..n 的共享中创建的环境，并且相同
+他留下了一个测试，这是他在每次金钱测试中留下的东西，在相同的承诺和环境中通过，以及不断阅读的测试。
+我留下了一块 pytest 属性 `joined_from`)，它是在所有碎片自己转动后开始的，然后留下。
+仅当我在一次之外进行所有考试时才使用 `run.json`。 预算内有单独的金钱测试和货币测试数量。
+单独写下石头候选人，仅由金钱测试（时间、通话次数）和剩余的测试中提到的而不转动。
+测试发布的版本以 `--gpu-unmeasured` （“门”下方”）给出，这些测试由
+`tests/release/test_cuda_lane.py` 查看。
 
-### 혼자 도는 시험
+<a name="혼자-도는-시험"></a>
+### 单独测试
 
-혼자서 예산의 삼분의 일(180초, `ALONE_OVER`)을 넘는 시험은 자기 자리를 갖는다. 나눔의 모든 토막이 그 이름을
-남기고(`--leave`), 그 시험은 혼자 돈다(`--alone`). 토막 안의 시험이 180초를 넘으면 토막이 그 이름과 시간을 혼자 돌
-후보로 말한다(출력 한 줄, `chunk-K-of-N.json` 의 `alone_candidates`, `run.json` 에 모음). 레인은 아무것도 옮기지
-않는다. 사람이 아래 표에 이름과 까닭을 더하고, 다음 나눔부터 남긴다.
+测试超过了预算的三分之一（180 秒，`ALONE_OVER`）。
+(`--leave`)，测试单独运行(`--alone`) 如果代码片段中的测试超过180秒，被砸的名字和时间都是自己敲打的
+作为候选（一行输出，`chunk-K-of-N.json`的`alone_candidates`，`run.json`集合）
+没有人将他们的姓名和原因添加到下表中，然后留下下一个分享。
 
-지금 혼자 도는 시험은 열넷이다(`tests/video/test_rife_cuts.py`, GPU 레인의 호스트 RTX 3060 에서 잰 값). 바이너리로
-채우는 공개 컷 셋은 통째로 돌면 예산을 넘거나 턱밑이라 컷마다 조각 셋으로 나눠 돌고, 컷마다 한 시험이 그 조각을
-이어 읽는다:
+我现在单独运行的测试是十四个（`tests/video/test_rife_cuts.py`，由 GPU 通道上的主机 RTX 3060 测量）。 到二进制
+当全套公共削减被填满时，它超过了预算，或者因为它在下巴下，所以每个剪辑变成了三块，每个剪辑都会进行一次测试。
+然后阅读：
 
-- 조각 `test_a_piece_of_a_public_cut_is_filled_by_the_default_model_from_a_cell_the_filling_starts_again_at[<컷>-<k>of3]`:
-  컷의 칸 일부를 바이너리로 채우고, 그 프레임과 기록을 이번 판의 조각 폴더에 둔다.
-- 이음 `test_a_public_cut_joined_from_its_pieces_takes_as_many_poses_with_the_default_model_as_measured[<컷>]`: 이번
-  판이 둔 조각 셋을 이어, 통째 시험이 보던 것(칸 수, 포즈 범위, pip-jump 가 고른 칸)을 같은 값으로 본다. 바이너리를
-  부르지 않는다.
+- 雕刻`test_a_piece_of_a_public_cut_is_filled_by_the_default_model_from_a_cell_the_filling_starts_again_at[<컷>-<k>of3]`：
+  用二进制文件填充切割隔间的一部分，并将框架放置在此版本的“片段”文件夹中。
+- IEUM `test_a_public_cut_joined_from_its_pieces_takes_as_many_poses_with_the_default_model_as_measured[<컷>]`：这次
+  继续在板上的三块雕刻，并将整个测试视为相同的值（列数、姿势范围和 pip-jump 选择的空间）。 二进制
+  别打给我电话
 
-조각의 경계는 채우기가 다시 시작하는 칸이다. 프레임 시각에 떨어지거나 같은 그림을 보이는 두 프레임 사이에 있는 칸은
-그 프레임이고 앞 칸에 아무것도 묻지 않으므로(`held_fill.at_times`), 다음 칸이 받는 앞 프레임(`before`)이 통째로
-채울 때와 같다. 그래서 조각을 이은 것이 통째와 바이트까지 같다(Apple GPU 에서 세 컷, NVIDIA 에서 knight-walk 로
-확인). 경계가 그런 칸인지는 조각 시험과 이음 시험이 스스로 단언하고, RIFE 없이 도는
-`test_each_piece_of_a_public_cut_after_the_first_starts_at_a_cell_the_filling_starts_again_at` 가 모든 판에서 본다.
-누가 경계를 옮기면 그 시험들이 실패한다. pip-jump 는 칸 10 과 62 사이에 그런 칸이 없어 가운데 조각이 크다.
+一块的边界是填充重新开始的空间。 落入帧时间或显示相同图片的两帧之间的空间
+因为它是框架，前隔间（`held_fill.at_times`）没有要求，所以前框架（`before`）接收下一列。
+和填满时一样。 所以整个作品与整个和字节相同（Apple GPU 的三个剪辑，从 Nvidia 到 Knight-Walk）。
+好的）。 边界是否是这样的空间，雕刻测试和联合测试断言了，它运行得无与伦比。
+`test_each_piece_of_a_public_cut_after_the_first_starts_at_a_cell_the_filling_starts_again_at` 在所有版本上都可以看到。
+如果有人移动了边界，测试将失败。 Pip-Jump 有一个大的中间部分，因为在 10 到 62 罐之间没有这样的空间。
 
-이음 시험은 조각이 하나라도 이번 판에 남지 않았거나 다른 판의 표식이면 실패한다. 레인에서는 조각 셋이 모두 끝난
-뒤에 이음 시험을 혼자 돌린다. `verdict` 는 이음 시험이 토막 안에서 돌았거나, 이은 조각이 혼자 돌지 않았거나, 그
-조각이 끝나기 전에 시작했으면 실패한다.
+如果这个版本中没有一个部分，或者它是另一个版本的标记，那么联合测试将失败。 在车道上，所有三件都完成了。
+自己运行联合测试后。 `verdict` 表明关节测试在碎片内循环，或者片段没有单独转动，或者
+如果您在雕刻结束之前开始，您将失败。
 
-| 시험 | 칸 | 까닭 | 한도 |
+| 测试 | 可汗 | 原因 | 极限 |
 |---|---|---|---|
-| 조각 `[knight-walk-1of3]` `[knight-walk-2of3]` `[knight-walk-3of3]` | 0–19, 20–39, 40–64 | 통째는 649.2초(호출 464번)로 예산을 넘었다 | 각 540초 |
-| 조각 `[pip-run-1of3]` `[pip-run-2of3]` `[pip-run-3of3]` | 0–19, 20–39, 40–64 | 통째는 799.6초(호출 548번)로 예산을 넘었다 | 각 540초 |
-| 조각 `[pip-jump-1of3]` `[pip-jump-2of3]` `[pip-jump-3of3]` | 0–9, 10–61, 62–71 | 통째는 521.0초(호출 450번), 예산까지 19초 | 각 540초 |
-| 이음 `[knight-walk]` `[pip-run]` `[pip-jump]` | 전부 | 조각 셋이 끝난 뒤에 돈다 | 540초 |
-| `test_the_default_model_s_frame_dragged_off_still_feet_is_caught_wherever_rife_v4_6_s_was[knight-walk-ncnn]` | | 혼자 171초, 토막 안에서 195초. 그 토막이 예산을 넘었다 | 540초 |
-| `test_the_default_model_s_frame_dragged_off_still_feet_is_caught_wherever_rife_v4_6_s_was[pip-jump-ncnn]` | | 혼자 188초 | 540초 |
+| 片 `[knight-walk-1of3]` `[knight-walk-2of3]` `[knight-walk-3of3]` | 0–19, 20–39, 40–64 整个 | 超出预算 649.2 秒（致电 464） | 每 540 秒 |
+| 片 `[pip-run-1of3]` `[pip-run-2of3]` `[pip-run-3of3]` | 0–19, 20–39, 40–64 整个 | 超出预算 799.6 秒（致电 548） | 每 540 秒 |
+| 件 `[pip-jump-1of3]` `[pip-jump-2of3]` `[pip-jump-3of3]` | 0–9, 10–61, 62–71 | 为 521.0 秒（调用 450），19 秒到预算 | 每 540 秒 |
+| 接头 `[knight-walk]` `[pip-run]` `[pip-jump]` | 全部三块完成转弯后所有| | 540 秒 |
+| `test_the_default_model_s_frame_dragged_off_still_feet_is_caught_wherever_rife_v4_6_s_was[knight-walk-ncnn]` | | 单独 171 秒 195 秒。 该代码段超过预算 | 540 秒 |
+| `test_the_default_model_s_frame_dragged_off_still_feet_is_caught_wherever_rife_v4_6_s_was[pip-jump-ncnn]` | | 188 秒 | 540 秒 |
 
-공개 컷 통째가 예산을 넘는 것은 바이너리를 부를 때마다 약 1.2초가 준비에 들고(프레임 크기와 무관, 프로세스의 시작은
-0.02초) 컷 하나가 수백 번 부르기 때문이다. 그 준비를 컷마다 한 번으로 줄이는 것(바이너리를 한 번만 띄우기)은 아직
-정하지 않은 일이다. 한도는 그 시간을 끝까지 재기 위한 것이고, 넘으면 실패다.
+整个公共剪辑超出预算，每个二进制文件的准备时间约为 1.2 秒，过程的开始与框架的大小无关。
+0.02 秒）因为一切被称为数百次。 将准备工作减少到一切（仅在二进制上）仍然是
+这是一个未确定的事情。 限制是把时间花到最后，如果超过它，那就是失败。
 
-엔진은 이 실행이 깐 것만 찾는다: 밖에서 온 `SPRITE_GEN_*` 와 `CUDA_LANE_*` 가 없고(실행이 정하는 바이너리, 모델, 장치뿐), 사용자
-데이터 디렉터리(윈도우는 `LOCALAPPDATA`, 그 밖은 `XDG_DATA_HOME`)가 비어 있고(토막마다 새로), PATH 에 rife-ncnn-vulkan 이 없다.
-임시 디렉터리, pip 캐시, CUDA 캐시도 그 디렉터리 안을 가리키므로 실행은 디렉터리 밖에 아무것도 쓰지 않고,
-디렉터리를 통째로 지우면 실행이 쓴 것이 모두 지워진다.
+引擎仅找到此运行的布局：外部没有 `SPRITE_GEN_*` 和 `CUDA_LANE_*`（仅执行的二进制、模型和设备）
+数据目录（Windows 的 `LOCALAPPDATA` 和另一侧的 `XDG_DATA_HOME`）为空（每块更新一次），路径不是 rife-ncnn-vulkan。
+由于临时目录、pip 缓存和 cuda 缓存也指向目录，因此执行只做一个目录。
+如果删除整个目录，运行中写的所有内容都会被删除。
 
-`run.json` 은 커밋, GPU 와 드라이버, `pip freeze`, 어느 시험을 돌았는지(`gates`, `real_rife or torch_rife or rife_pinned`)와
-토막마다의 시간을 적는다. GPU 레인이 통과했다는 것은 그 커밋에서 `verdict` 가 `run.json` 을 썼다는 뜻이고, 그
-`run.json` 을 `scripts/release_publish.py --gpu-lane` 에 준다(아래 "Gates 칸"). 두 레인이 같은 Python 을 까는지와, GPU 레인의
-PyTorch 가 `pyproject.toml` 이 적은 하한인지도 `tests/release/test_cuda_lane.py` 가 본다.
+`run.json` 提交，GPU和驱动程序， `pip freeze`，进行了哪些测试（`gates`, `real_rife or torch_rife or rife_pinned`) 和
+写下每件作品的时间。 GPU 通道的传递表明在该提交中，`verdict` 使用了 `run.json`，并且
+将 `run.json` 提供给 `scripts/release_publish.py --gpu-lane`（“下方的门空间”）。 两条车道是同一条python和gpu车道开的吗
+PyTorch 是 `pyproject.toml` 这一点是下限 `tests/release/test_cuda_lane.py` 我们走吧
 
-## 무엇이 바뀌면 GPU 레인이 도나 — 표 하나
+<a name="무엇이-바뀌면-gpu-레인이-도나--표-하나"></a>
+## 如果有什么变化，GPU 通道是 Donna — 一张桌子
 
-`scripts/release_gates.py` 의 `GPU_LANE` 이 그 표다. RIFE 를 돌리거나 RIFE 에게 프레임을 묻는 패키지 모듈마다
-(`rife`, `rife_torch`, `rife_install` 을 import 하는 모듈), 그 세 모듈이 맨 위에서 import 하는 패키지 모듈마다
-(`sprite_gen/video/frames.py` 처럼 RIFE 가 쓰는 것 — `tests/release/test_release_gates.py` 가 두 목록을 그것에 맞춘다),
-RIFE 의 시험이 자기 파일 밖에서 읽는 것(`tests/conftest.py`, `tests/picture_digest.py`,
-`tests/video/*_inputs.py`, `tests/fixtures/rife-*`), 레인이 깔고 돌리는 것(`pyproject.toml`, `scripts/cuda_lane.py`,
-`scripts/release_gates.py`)이 이름 올라 있다. 시험 파일은 그 표시로 닿는다: 바뀐 시험 파일이 바뀌기 전이나 뒤에
-`real_rife`·`torch_rife`·`rife_pinned` 표시를 가졌으면 닿은 것이다(표시를 떼는 변경도 닿는다).
+`scripts/release_gates.py` 的 `GPU_LANE` 是表。 每一个变频或要求 RIFE 帧的封装模块
+（模块导入`rife`、`rife_torch`、`rife_install`），这三个模块是从顶部导入的，用于每个封装模块
+（Life 写入类似 `sprite_gen/video/frames.py` — `tests/release/test_release_gates.py` 将两个列表与其对齐），
+Rife 的测试读取磁性文件（`tests/conftest.py`、`tests/picture_digest.py`、
+`tests/video/*_inputs.py`, `tests/fixtures/rife-*`), 车道铺设和车削 (`pyproject.toml`, `scripts/cuda_lane.py`,
+列出了 `scripts/release_gates.py`)。 测试文件被该标记触摸：在更改的测试文件更改之前或之后
+如果你有`real_rife`、`torch_rife`、`rife_pinned`，你已经到达（改变也被触摸了）。
 
 ```bash
 .venv/bin/python scripts/release_gates.py --since <이전 릴리즈 태그, 또는 GPU 레인이 마지막으로 통과한 커밋> [--to <커밋>]
 ```
 
-은 닿은 파일을 이름 댄다. 닿은 것이 없으면 그 릴리즈에서 GPU 레인을 돌지 않아도 되고, 페이지에는 돌지 않았다고
-적힌다.
+命名触摸它的文件。 如果您不触摸它，则不必在版本中运行 GPU 通道，并且它不会在页面上运行。
+写下来
 
-## 통과는 트리 하나의 것이다
+<a name="통과는-트리-하나의-것이다"></a>
+## 路过是一棵树
 
-릴리즈가 문을 통과했다는 것은 태그의 트리에서 리눅스 레인이 통과했고(위 정의), GPU 레인이 그 트리에서
-통과했거나 돌지 않은 까닭이 페이지에 적힌다는 뜻이다(아래 "Gates 칸"). 레인은 커밋의 트리를 잰다: PR 머리와 그것을
-머지한 커밋의 트리가 같으면(PR 이 최신 main 위에 있었으면) PR 머리에서 돈 실행이 머지 커밋의 영수증이다 — 같은
-것을 두 번 재지 않는다. 트리가 다르면 다른 것을 잰 것이므로 머지 커밋에서 다시 돈다. 이전 릴리즈나 부모 커밋의
-통과를 다른 트리로 옮겨 적지 않는다. 패키지도 그 트리의 것이다: `SOURCE_SHA` 의 트리가 태그의 트리가 아닌
-디렉터리는 그 릴리즈에 쓰지 못한다(아래 5).
+发布通过门，Linux 通道穿过标签树（定义），GPU 通道在那棵树中。
+这意味着它通过或没有转动的原因写在页面上（下面的“门”）。 Lane 测量 Kermit 的树：公关头和它
+如果合并的提交树是相同的（如果 PR 高于最新的 Main），那么在 PR 头的头上运行钱就是合并提交的接收 - 相同。
+不要测量两次。 如果树是不同的，它是一个不同的度量，所以它在合并提交中再次运行。 以前的版本或父提交
+不要将通道转移到另一棵树上。 包也属于那棵树：`SOURCE_SHA`的树不是标记树
+目录不能在该版本中使用（5 次）。
 
 
-## 한 묶음
+<a name="한-묶음"></a>
+## 一捆
 
-1. **릴리즈 커밋** — `CHANGELOG.md` 의 `## Unreleased (vX.Y.Z)` 절을 `## vX.Y.Z - <제목>` 으로
-   바꾸고, `pyproject.toml` 의 `version` 과 `SKILL.md` 의 `version:` 을 그 버전으로 맞춘다
-   (둘의 일치는 `tests/packaging/test_version_ssot.py` 가 강제한다).
-2. **PR 로 `main` 머지** — `main` 은 보호 브랜치라 직접 push 가 거부된다. PR 을 최신 `main` 위에 올리고(그래야
-   머지 커밋의 트리가 PR 머리의 것과 같다), PR 머리의 SHA 로 리눅스 레인 워크플로를 한 번(`suite` 잡 여섯)
-   `-f artifact=true` 와 함께 돌린다. 이 실행의 패키지가 태그의 패키지가 된다(아래 4).
+1. **释放提交** — `CHANGELOG.md` 关系 `## Unreleased (vX.Y.Z)` 条款 `## vX.Y.Z - <제목>` 如
+   要改变， `pyproject.toml` 关系 `version` 和 `SKILL.md` 关系 `version:` 设置为该版本
+   （两者之间的匹配由 `tests/packaging/test_version_ssot.py` 强制）。
+2. 由于 **PR `main` Merge** — `main` 是一个保护性分支，因此直接推送被拒绝。 将 PR 放在最新的 `main` 上（这就是为什么
+   合并提交的树与PR Head相同），PR Head的SHA到Linux rain工作流（6个`suite`作业）
+   使用 `-f artifact=true` 转动。 此执行的包成为标签的包（4）。
 
    ```bash
    gh workflow run linux-lane.yml --repo aldegad/sprite-gen-lane -f sha=<PR 머리 SHA> -f ref=<브랜치나 PR> -f artifact=true
    .venv/bin/python scripts/release_gates.py --since <이전 릴리즈 태그> --to <PR 머리 SHA>
    ```
 
-   `release_gates.py` 가 GPU 레인에 닿은 파일을 대면, 그 SHA 로 `pack` 한 `scripts/cuda_lane.py` 를 GPU 호스트에서
-   `prepare`, 토막마다 `test`, `verdict` 로 돌리고 `run.json` 을 받아 둔다(위 "GPU 레인"). 닿은 것이 없으면 돌지 않는다.
-3. **태그 push** — 코드네임 접두사 없는 `vX.Y.Z` 로, 머지 커밋에.
+   如果 `release_gates.py` 面对一个触摸 GPU 通道的文件，那么 `pack` 一台 `scripts/cuda_lane.py` 来自 GPU 主机
+   `prepare`，转到`test`，`verdict`，接收`run.json`（“GPU 通道”）。 它不会在没有触摸任何东西的情况下转动。
+3. ** 标记 push** — 提交时带有 `vX.Y.Z` 不带代码名前缀。
 
    ```bash
    git tag vX.Y.Z && git push origin vX.Y.Z
    ```
 
-4. **패키지를 받는다** — 2 의 실행에서. `package` 잡은 같은 실행의 여섯 몫이 모두 통과한 뒤에만 돌고,
-   `scripts/linux_lane.sh --package` 가 손대지 않은 두 번째 클론에서 wheel·sdist 를 빌드해 `SHA256SUMS`·
-   `SOURCE_SHA`(잰 커밋) 와 함께 네 파일을 쓴다. 워크플로는 그 넷만 `package-<SHA>` 산출물로 14일 동안 남긴다.
+4. **获取包裹** — 从 2 次运行。 `package` 只有在同一运行的所有六个股份都过去之后，
+   `scripts/linux_lane.sh --package` 在第二个未被触摸的克隆中构建轮子 SDist `SHA256SUMS`·
+   我用 `SOURCE_SHA` （jan commit）编写您的文件。 工作流程将作为 `package-<SHA>` 输出保留 14 天。
 
    ```bash
    gh run download <실행 id> --repo aldegad/sprite-gen-lane -n package-<PR 머리 SHA> -D <빈 디렉터리>
    ```
 
-   태그 커밋의 트리가 PR 머리의 것과 다르면(머지하는 동안 `main` 이 움직였으면) 2 의 실행은 태그를 잰 것이 아니다:
-   태그 SHA 로 워크플로를 `-f artifact=true` 와 함께 다시 돌려 그 패키지를 받는다.
-5. **페이지를 낸다** — 태그가 있는 체크아웃에서.
+   如果标记提交树与 PR 头的不同（如果 `main` 在一段时间内移动），则 2 的执行不是标记的：
+   通过使用带有标记 SHA 的 `-f artifact=true` 反转工作流来接收包。
+5. ** 页面 ** — 在标记的结帐处。
 
    ```bash
    .venv/bin/python scripts/release_publish.py --tag vX.Y.Z --prebuilt <받은 디렉터리> \
        [--gpu-lane <run.json> | --gpu-unmeasured "<돌지 않은 까닭>"]
    ```
 
-   `SOURCE_SHA` 의 트리가 태그의 트리이고 `SHA256SUMS` 가 두 아카이브와 맞을 때만 붙인다. 그 버전의
-   CHANGELOG 절을 본문으로, 그 뒤에 Gates 칸을 붙이고(아래), 절이 이름 댄 GIF 를 자산으로 함께 붙여 릴리즈를
-   생성한다.
-6. **확인은 `gh release view`** — 태그를 push 한 것으로 끝이 아니다. 이게 성공해야 릴리즈가 끝난 것이다.
+   `SOURCE_SHA` 树是标签的树，只有当 `SHA256SUMS` 适合两个档案时才粘贴。 那个版本
+   ChangeLog 子句用作主文本，Gates 列被添加（下图），名为 GIF 的子句作为资产添加到一起以创建释放。
+   创建
+6. ** 检查 `gh release view`** - 标记不是标签的末尾。 这必须成功完成发布。
 
    ```bash
    gh release view vX.Y.Z --repo aldegad/sprite-gen
    ```
 
-## Gates 칸 — 무엇이 돌았고 무엇이 돌지 않았나
+<a name="gates-칸--무엇이-돌았고-무엇이-돌지-않았나"></a>
+## 盖茨汗——什么正在流通，什么没有转动
 
-`release_publish.py` 는 CHANGELOG 절 뒤에 `### Gates` 칸을 붙인다(`scripts/release_gates.py` 의 `record()`). 문마다
-한 줄이다.
+`release_publish.py` 在更改日志子句之后 `### Gates` 附加一个空格（`scripts/release_gates.py` 关系 `record()`)。 每一扇门
+一行。
 
-- 리눅스 레인: `--prebuilt` 로 붙인 패키지를 만든 실행이 잰 커밋과, 그 트리가 태그의 트리라는 것. `--prebuilt`
-  없이 그 자리에서 빌드했으면 리눅스 레인의 패키지를 붙이지 않았다는 것.
-- GPU 레인: 넷 중 하나.
-  - `--gpu-lane <run.json>` 의 실행이 태그의 트리에서 통과했다 — 통과한 커밋과 GPU. 그 실행이 시험을 이름으로
-    남겼으면 몇 개 가운데 몇 개를 돌았는지와, 남긴 시험을 `--gpu-unmeasured` 의 까닭과 함께 NOT RUN 으로 적는다.
-    예산을 넘겨 혼자 돈 시험이 있으면 예산 안에서 돈 수와 넘겨 혼자 돈 수를 따로 적고, 넘긴 시험마다 돈 것으로 잰
-    시간과 바이너리 호출 수를 `--gpu-over-budget` 의 까닭과 함께 적는다. 어느 쪽이든 까닭이 없으면 스크립트가 멈춘다.
-  - 돌지 않았고, 이전 릴리즈 뒤로(`--gpu-lane` 이 태그와 다른 트리의 통과면 그 통과 뒤로) GPU 레인에 닿는 파일이
-    바뀌지 않았다 — "did not run" 과 무엇에서부터 쟀는지.
-  - 닿는 파일이 바뀌었는데 돌지 않았다 — `--gpu-unmeasured` 로 준 까닭이 그대로, 닿은 파일과 함께 적힌다
-    ("NOT RUN (<까닭>)").
-  - 닿는 파일이 바뀌었는데 통과한 `run.json` 도 까닭도 없다 — 스크립트가 멈추고 페이지를 내지 않는다.
+- Linux Lane：用 `--prebuilt` 粘贴的包的执行是一个度量，树是标签的树。 `--prebuilt`
+  如果它是在没有它的情况下构建的，则没有附加 Linux Lane 包。
+- GPU 车道：四个之一。
+  - `--gpu-lane <run.json>` 的执行在标签树中传递 - 提交和 GPU 传递。 运行是名称中的测试
+    如果你已经离开了，写下几个已经被翻转的测试中，测试留下的测试没有与 `--gpu-unmeasured` 的原因一起运行。
+    如果有手工过预算测试，预算中的钱数和金钱数量是分开写的，每次测试都通过了
+    写出二进制调用的时间和次数以及 `--gpu-over-budget` 的原因。 无论哪种方式，除非有原因，否则脚本将停止。
+  - 它没有转动，回到上一个版本（`--gpu-lane` 如果此标记和其他树木通过该通道，则触及 GPU 通道的文件为
+    它没有改变——“没有运行”以及首先是什么措施。
+  - 可以触摸的文件已更改，但不转 - `--gpu-unmeasured` 给出的原因是相同的，它是用它触摸的文件编写的
+    （“不运行（<까닭>）”）。
+  - `run.json` 没有理由，但没有理由 - 脚本停止并且不支付页面。
 
-`run.json` 이 통과가 아니거나, RIFE 의 시험 일부만 돌았으면(`gates` 가 `real_rife or torch_rife or rife_pinned` 가 아니면) 통과로
-읽지 않고 멈춘다. 조용히 건너뛴 문은 없다: 돌지 않은 문은 돌지 않았다고, 왜인지와 함께 페이지에 남는다. 이 판정은
-`tests/release/test_release_publish.py` 가 본다.
+如果未通过 `run.json`，或者仅部分 RIFE 测试流通（除非 `gates` 是 `real_rife or torch_rife or rife_pinned`），则它通过。
+不读就停下来。 没有门被悄悄地跳过：未转动的门没有转动，它仍然以某种原因留在页面上。 这个判断是
+`tests/release/test_release_publish.py` 看到了。
 
-## 이미 있는 릴리즈는 건드리지 않는다
+<a name="이미-있는-릴리즈는-건드리지-않는다"></a>
+## 不要触摸任何已经存在的版本
 
-이미 페이지가 있는 태그로 스크립트를 다시 돌리면 **아무것도 만들지 않고 아무것도 고치지 않고**
-통과한다(`… already has a release page …; body and assets left untouched.`). 실패한 실행을 다시
-돌려도 공개된 페이지를 덮어쓰지 않는다는 뜻이고, 반대로 **이미 공개된 페이지의 본문·자산을 이
-스크립트로 고칠 수는 없다** — 고칠 일이 생기면 `gh release edit` / `gh release upload` 로 직접 한다.
+如果您使用已有页面的标记再次运行脚本，则 ** 不会创建任何内容，并且什么都不做 修复 **
+通行证（`… already has a release page …; body and assets left untouched.`）。 再次失败的运行
+这意味着即使在翻转后，已发布的页面也不会被覆盖，相反，** 包含已经发布的页面的文本和资源。
+无法使用脚本 ** 修复它 - 如果需要修复某些内容，请直接使用 `gh release edit` / `gh release upload` 进行修复。
 
-## 쇼케이스 GIF 는 레포에 커밋된 것만 붙는다
+<a name="쇼케이스-gif-는-레포에-커밋된-것만-붙는다"></a>
+## Showcase GIF 仅附加对 repo 的承诺
 
-스크립트가 자산으로 첨부하는 GIF 는 **두 조건을 모두 만족한 것뿐**이다:
+脚本作为资产附加的 GIF 仅是满足这两个条件的 **： **：
 
-- 그 버전의 CHANGELOG 절이 `docs/assets/<이름>.gif` 로 이름을 댄다 (본문의 맨 `<이름>.gif` 도
-  `docs/assets/` 안에 그 파일이 있으면 같은 것으로 본다), **그리고**
-- 그 파일이 레포에 커밋돼 있다.
+- 该版本的 changelog 子句命名为 `docs/assets/<이름>.gif`（该人的 `<이름>.gif` 也是
+  如果文件在 `docs/assets/` 中，则将被视为相同），以及 ** 和 **
+- 该文件已提交到 repo。
 
-즉 **레포 밖에서 만든 GIF 는 게이트가 붙이지 못한다.** v2.5.4 처럼 쇼케이스 클립을 레포에 커밋하지
-않고 릴리즈 자산으로만 올리는 경우, 그 GIF 는 릴리즈가 생성된 뒤 손으로 올린다:
+换句话说 **大门不允许在回购外制作的 GIF。** v2.5.4 不要将展示剪辑提交给回购
+如果您仅将其作为发布资产上传，则在创建发布后将手动上传 GIF：
 
 ```bash
 gh release upload vX.Y.Z <clip>.gif --repo aldegad/sprite-gen
 ```
 
-본문에서 그 클립을 보여주려면 릴리즈 다운로드 URL
-(`https://github.com/aldegad/sprite-gen/releases/download/vX.Y.Z/<clip>.gif`)로 임베드하고,
-공개 후 그 URL 이 200 인지 확인한다. 반대로 CHANGELOG 절이 `docs/assets/…` 경로를 이름 댔는데 그
-파일이 체크아웃에 없으면, 죽은 이미지가 달린 페이지를 내보내는 대신 **스크립트가 멈춘다.**
+要在文本中显示该剪辑，请发布下载 URL
+嵌入 (`https://github.com/aldegad/sprite-gen/releases/download/vX.Y.Z/<clip>.gif`)，
+披露后，检查 URL 是否为 200。相反，ChangeLog 子句 `docs/assets/…` 我命名了路径，但是
+如果文件不在结帐中，而不是导出带有死图像的页面 **脚本停止。**
 
-## 태그 없이 미리 돌려보기
+<a name="태그-없이-미리-돌려보기"></a>
+## 无标签预览
 
-`--dry-run` 으로 같은 판정을 돌린다. 태그도, 릴리즈도, 업로드도 없이 제목·본문·첨부 목록만 찍는다.
-`--checkout` 의 `CHANGELOG.md` 를 읽으므로, 릴리즈 커밋을 준비하는 브랜치에서 본문을 미리 읽어 볼 수
-있다. `--prebuilt` 없이 돌리면 그 자리에서 빌드하므로, 빌드하지 않는 기계에서는 `--skip-build`(GIF
-만 붙는 목록)로 판정만 본다.
+`--dry-run` 推翻了相同的判断。 没有标记、版本或上传，仅获取标题、文本和附件列表。
+当您阅读 `--checkout` 的 `CHANGELOG.md` 时，您可以在准备发布提交的分支中预先阅读文本。
+有。 `--prebuilt` 如果你没有它运行它，它将在现场构建，所以在没有构建的机器中 `--skip-build`（GIF
+只有列表仅附在判决中）。
 
-## 스크립트가 멈추는 경우
+<a name="스크립트가-멈추는-경우"></a>
+## 如果脚本停止
 
-전부 "조용히 이상한 페이지" 대신 실패를 고른 지점이다.
+所有这些都是失败的点，而不是“悄悄地奇怪的页面”。
 
-- 태그에 해당하는 `## vX.Y.Z` 절이 `CHANGELOG.md` 에 없다 (있는 절 목록을 같이 찍는다).
-- 그 절이 비어 있다.
-- 절이 이름 댄 `docs/assets/…gif` 가 체크아웃에 없다.
-- `--prebuilt` 디렉터리가 wheel 하나·sdist 하나·`SHA256SUMS`·`SOURCE_SHA` 말고 다른 것을 담고
-  있거나, 아카이브 버전이 태그와 다르거나, `SOURCE_SHA` 의 트리가 태그의 트리가 아니거나, `SHA256SUMS` 가
-  아카이브와 맞지 않는다 — 다른 커밋의 빌드나 낡은 아카이브가 이번 릴리즈 자산으로 섞이는 것을 막는다.
-- 그 자리에서 빌드할 때 빌드 디렉터리가 비어 있지 않다 — 같은 이유다.
-- GPU 레인에 닿는 파일이 바뀌었는데 통과한 `--gpu-lane` 도 `--gpu-unmeasured` 의 까닭도 없다, 또는
-  `--gpu-lane` 의 `run.json` 이 통과가 아니거나 RIFE 의 시험 일부만 돌았다(위 "Gates 칸").
-- `gh` 가 "릴리즈가 있다/없다" 를 답하지 못했다 (토큰 없음, 네트워크 끊김, 5xx). **모르는 답은
-  '없음' 으로 읽지 않는다** — 그대로 멈춘다.
+- 与该标记对应的 `## vX.Y.Z` 子句不在 `CHANGELOG.md` 中（在其中创建子句列表）。
+- 寺庙是空的。
+- `docs/assets/…gif` 以寺庙名称不在结账时。
+- `--prebuilt` 目录仅包含一轮、一台SDIST、`SHA256SUMS`、`SOURCE_SHA`等
+  如果存档版本与标记不同，则`SOURCE_SHA`的树不是标记的树，或者`SHA256SUMS`是
+  它与存档不匹配 - 防止其他提交的构建或旧档案与此 release 属性混合。
+- 在现场构建时，构建目录不为空 - 出于同样的原因。
+- 触摸 GPU 通道的文件发生了变化，`--gpu-lane` 已通过，没有 `--gpu-unmeasured` 或
+  的理由 `--gpu-lane` 的 `run.json` 未通过，或者只有部分 rife 的测试正在流通（上面的“门”）
+- `gh` 失败 要回答“释放 있다/없다”（无令牌，网络卡顿，5xx），** 不读为
+  'None' ** - 停止 按原样.
 
-## `release not found` 는 "레포 없음" 이기도 하다
+<a name="release-not-found-는-레포-없음-이기도-하다"></a>
+## `release not found` 也是"no repo"
 
-`gh release view` 는 **없는 레포·권한 없는 레포**에 대고 물어도 똑같이 `release not found` 로 답한다.
-"릴리즈가 아직 없다" 와 "레포 이름을 잘못 썼다" 가 같은 문장인 셈이다. 스크립트의 기본 `--repo` 는
-`aldegad/sprite-gen` 이라 보통은 이 모호함에 도달하지 않고, 도달하더라도 뒤따르는 생성이 크게
-실패한다. `--repo` 를 손으로 줄 때만 주의하면 된다 — 오타가 "아직 릴리즈가 없네" 로 읽힌다. `gh` 의
-입자도 한계이지 스크립트가 고칠 수 있는 것이 아니다.
+`gh release view` 是一个没有** 的回购，甚至是未经许可。 如果你问repo **，答案与`release not found`相同，
+“还没有释放”和“我写的repo的名字不对”是相同的句子。 script的默认`--repo`是
+`aldegad/sprite-gen`，所以它通常不会达到这种模糊性，到到达的时候，生产的是大的
+。 手动给`--repo`时要小心 - 错字读作“尚未发布”。 `gh`的
+粒子也受到限制，不是脚本可以修复的东西。
 
-## Related
+<a name="related"></a>
+## 相关文档
 
-- [docs/README.md](README.md) — documentation index
-- `scripts/linux_lane.sh` — every test but RIFE's, in shares, and the release build, run per commit by
-  [aldegad/sprite-gen-lane](https://github.com/aldegad/sprite-gen-lane)'s workflow on GitHub-hosted runners
-- `scripts/cuda_lane.py` — the GPU lane: RIFE's tests (the binary on Vulkan, the torch backend on CUDA), on the
-  maintainer's NVIDIA host
-- `scripts/release_gates.py` — which files reach the GPU lane, and the gates block of the release page
+- [docs/README.md](README.md) — 文档索引
+- `scripts/linux_lane.sh` — 每个测试，但在共享中，以及发布版本，由
+  [aldegad/sprite-gen-lane](https://github.com/aldegad/sprite-gen-lane) 的工作流 GitHub 托管的跑步者
+- `scripts/cuda_lane.py` — GPU 通道：Rife 的测试（Vulkan 上的二进制，Cuda 上的火炬后端），在
+  上 维护者的 NVIDIA 主机
+- `scripts/release_gates.py` — 文件到达 GPU 通道和发布页面
